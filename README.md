@@ -1,12 +1,84 @@
-# ETA0 System
+# OpenETA
+
+<p align="center">
+  <img src="docs/assets/openeta-header-eta-clear.png" alt="OpenETA — Embodied Task Agent" width="100%">
+</p>
 
 **English** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md)
 
-ETA0-27B (`fullmix step2500`) receives a complete user goal and autonomously observes, plans, queries native task progress, and executes actions within a single attempt. In the default `request` mode, an optional upper multimodal model inspects the initial dual-camera views before execution starts, asks clarifying questions when genuinely ambiguous, grounds the instruction, and optionally selects one verified example from a demonstration library. If an attempt exhausts its budget, the upper model can revise the handoff from the terminal scene, and 27B continues from the same physical environment until native benchmark success. When the upper endpoint returns empty, truncated, or invalid output, it retries up to 4 additional times within its own budget; if still unavailable, 27B continues with the original instruction and confirmed user answers with zero demos.
+[📄 Paper](https://arxiv.org/abs/2608.03924) ·
+[🌐 Project Page](https://openmoss.ai/OpenETA/) ·
+[🤗 Models (HuggingFace)](https://huggingface.co/OpenETA7/ETA0-27B-PLACEHOLDER) ·
+[💻 GitHub](https://github.com/OpenMOSS/OpenETA)
 
-[27B Serving Guide (vLLM / DFlash2)](docs/serving.md) · [Request Harness & Paired Evaluation](docs/request-harness.md) · [Legacy In-Attempt Supervision](docs/executor-led.md) · [Base Harness Guide](README.base.md)
+> **A new agentic paradigm for moving intelligence from the digital world into the physical world.**
 
-27B can autonomously call `check_task_completion` to inspect which native goal conditions the environment last observed as satisfied before choosing its next action. All tasks share the same tool protocol. To evaluate this capability alone, compare `--mode base --completion-query` against `--mode base --no-completion-query` (both 27B-only). The formal 40-task × 5-initial-state comparison is documented in [Progress Query Ablation](docs/progress-query-ablation.md).
+Physical intelligence is fundamentally about closing a causal loop with the world: understanding the
+current state, acting to change it, observing the real consequence, updating the underlying belief,
+and accumulating experience through continued interaction. Frontier agentic models have already
+begun to exhibit this capability in the digital domain, where they reason over goals, invoke tools,
+inspect execution results, and complete long-horizon tasks through feedback. What they still lack is
+a reliable way to extend that loop into the physical world.
+
+OpenETA explores this transition from Digital Agent to Physical Agent as a new paradigm. Instead of
+reducing embodied intelligence to a single observation-to-action model, it places the Agent inside
+the world's causal chain so that perception, action, verification, and learning become one continuous
+process. Intelligence moves beyond processing digital information and begins to understand and
+change reality.
+
+Building on this paradigm, the current `main` branch ships **ETA0 System** — the lightweight
+request-level workbench and inference runtime built around our open-weights **ETA0-27B** embodied
+model. ETA0-27B receives a complete user goal and autonomously observes, plans, queries native
+environment progress (`check_task_completion`), and executes continuous actions within an attempt.
+An optional upper multimodal model operates strictly at attempt boundaries to clarify genuine
+ambiguity, ground instructions, select a verified demonstration or read-only skill card, and revise
+handoffs after budget exhaustion. The previous Stage 2 multi-tool harness is preserved on the
+[`harness-stage2`](https://github.com/OpenMOSS/OpenETA/tree/harness-stage2) branch.
+
+[27B Serving Guide (vLLM / DFlash2)](docs/serving.md) · [Request Harness & Paired Evaluation](docs/request-harness.md) · [Progress Query Ablation](docs/progress-query-ablation.md) · [Legacy Supervision Strategy](docs/executor-led.md) · [Base Harness Guide](README.base.md)
+
+## What's New
+
+- **2026-11-30** — **ETA0-27B & ETA0 System (New `main`):** We open-source **ETA0-27B** and its
+  companion **DFlash2** speculative decoding draft weights (supporting fast local single-GPU
+  **RTX 5090** deployment) alongside the streamlined request-boundary workbench: portable
+  `deploy/serve_vllm.py` (standard vLLM & DFlash2), adaptive context compaction, an interactive
+  browser **GUI Gate** with live dual-camera monitoring and safe stop, declarative task profiles
+  with SHA-256 read-only skill cards, and hardware-agnostic one-prompt deployment for coding agents.
+  The previous Stage 2 multi-tool harness is archived on
+  [`harness-stage2`](https://github.com/OpenMOSS/OpenETA/tree/harness-stage2).
+
+- **2026-10-16** — **RoboDojo + human-assisted harness RSI:** The
+  [`robodojo-v112`](https://github.com/OpenMOSS/OpenETA/tree/robodojo-v112) branch
+  adds a Codex CLI harness for RoboDojo, versioned task clarifications,
+  coarse native completion feedback, and measured finger collision geometry.
+  Across 42 tasks with **GPT-6 Astra / high**, interim cumulative coverage grows
+  from **54.8% Pass@1 → 64.3% RSI Pass@2 → 66.7% RSI Pass@3**.
+  These are cross-version, human-assisted results; unfinished/unfilled attempts
+  count as no success in this provisional curve, not final fixed-version pass@k.
+  [Setup](https://github.com/OpenMOSS/OpenETA/blob/robodojo-v112/docs/robodojo-v112.md)
+  · [Protocol and per-task results](https://github.com/OpenMOSS/OpenETA/blob/harness-stage2/docs/robodojo-rsi-results.md)
+
+  ![RoboDojo interim RSI cumulative success coverage](docs/assets/robodojo-rsi-progress-20261016.png)
+
+- **2026-09-06** — **Stage 2 Agent Harness:** Published the Stage 2 closed-loop embodiment harness
+  (now archived on [`harness-stage2`](https://github.com/OpenMOSS/OpenETA/tree/harness-stage2)),
+  adding 35 verified tool contracts, bounded multimodal context with durable rollouts, a universal
+  evaluation entry point, reachability- and collision-aware motion, and a Human VLM operator
+  console.
+
+- **2026-08-03** — **OpenETA for Codex:** Released the
+  [`openeta-for-codex`](https://github.com/OpenMOSS/OpenETA/tree/openeta-for-codex) branch,
+  connecting the Codex TUI to LIBERO through six typed tools and a versioned Operator context. With
+  `gpt-5.6-sol` at medium reasoning effort, Codex + OpenETA reaches **70.8% Pass@1** and
+  **90.0% Pass@5** across all 130 LIBERO tasks.
+
+- **2026-07-27** — **Real-Robot Deployment:** Released the
+  [`dev/real-robot-deployment`](https://github.com/OpenMOSS/OpenETA/tree/dev/real-robot-deployment)
+  branch with the real-robot deployment stack, hardware interfaces, and physical-agent tooling.
+
+- **2026-07-25** — **Physical Hello World:** OpenETA's first public release, extending the agentic
+  loop from the digital domain into the physical world.
 
 ## Model Weights & Inference Serving (HuggingFace)
 
@@ -33,7 +105,7 @@ See the [27B Serving Guide](docs/serving.md) for single-RTX-5090 / multi-GPU pro
 
 Send this prompt directly to any coding agent with terminal access (Claude Code, Codex, Cursor, Antigravity, etc.):
 
-> Clone `OpenETA7/ETA0-system` and follow the README to deploy and verify ETA0 System on my machine: first inspect my OS, GPU/VRAM, Python, and rendering environment without assuming any specific hardware or serving stack; then based on my actual 27B setup (reusing an existing OpenAI-compatible endpoint, launching 27B locally or remotely with `deploy/serve_vllm.py` using standard vLLM or DFlash2, or verifying with the offline interactive demo if no 27B server is ready yet), ask me only for the missing required configuration, complete setup, run one end-to-end request (preferring `--gate` browser handoff review when available), and report back the detected environment, deployment path, enabled features, native benchmark goal, success flag, and receipt path.
+> Clone `OpenMOSS/OpenETA` and follow the README to deploy and verify ETA0 System on my machine: first inspect my OS, GPU/VRAM, Python, and rendering environment without assuming any specific hardware or serving stack; then based on my actual 27B setup (reusing an existing OpenAI-compatible endpoint, launching 27B locally or remotely with `deploy/serve_vllm.py` using standard vLLM or DFlash2, or verifying with the offline interactive demo if no 27B server is ready yet), ask me only for the missing required configuration, complete setup, run one end-to-end request (preferring `--gate` browser handoff review when available), and report back the detected environment, deployment path, enabled features, native benchmark goal, success flag, and receipt path.
 
 ### Coding Agent Deployment Decision Matrix (Hardware-Agnostic)
 
@@ -74,8 +146,6 @@ The launcher creates a cached Python 3.11 environment, caches simulation package
 
 **Visual GUI Gate**: Run `python3 deploy/first_run.py --gate 8765` and open the full session URL (including the `#<token>` fragment) printed in the terminal. On remote hosts, forward the port first via `ssh -N -L 8765:127.0.0.1:8765 <ssh-alias>`. The console provides a 5-stage pipeline stepper, aligned dual-camera viewports with click-to-zoom lightbox, scene telemetry, clarification thread, instruction diff badge with one-click restore, demo example toggle, **live execution camera updates with a safe stop button**, and copyable verification receipts. Omit `--gate` for direct headless execution.
 
-**Multi-Embodiment & Real-Robot Ecosystem**: This repository focuses on the ETA0-27B request workbench and LIBERO evaluation, while [harness.py](harness.py) exposes pluggable `observation_writer`, `query_backend`, and `try_render_tcp_overlay` hooks. For dual-arm PiPER, Galaxea R1 Pro, or real Franka/DROID hardware adapters (`readback → preview → execute` 3-stage onboarding), see the sibling repository [OpenETA7/ETA-Harness](https://github.com/OpenETA7/ETA-Harness). Design rationale and historical experiments are documented in the [Nov 24 Design Proposal](docs/attempt-design-2026-11-24.md).
-
 ## Local Offline Preview
 
 Requires Python 3.10+. The offline example pairs a scripted upper model with a two-step simulated robot (attempt 1 executes one step; attempt 2 continues from the resulting state). Inspect `RESULT.json` and `events.jsonl` in the output directory.
@@ -88,6 +158,17 @@ uv pip install -e '.[dev]'
 .venv/bin/python examples/request_demo.py --gate 8765 --output outputs/gui-demo
 .venv/bin/python -m pytest -q
 ```
+
+## Repository Branches & Ecosystem
+
+| Branch / Repo | Scope |
+|---|---|
+| `main` (current) | **ETA0-27B & ETA0 System**: request-boundary workbench, vLLM/DFlash2 serving, GUI Gate, LIBERO evaluation, profiles & read-only skill cards |
+| [`harness-stage2`](https://github.com/OpenMOSS/OpenETA/tree/harness-stage2) | Archived Stage 2 general multi-tool Agent Harness (35 MCP tool contracts, TUI, MetaWorld/ManiSkill/RoboCasa/BEHAVIOR/Genesis) |
+| [`robodojo-v112`](https://github.com/OpenMOSS/OpenETA/tree/robodojo-v112) | RoboDojo Codex CLI harness and RSI experiment branch |
+| [`openeta-for-codex`](https://github.com/OpenMOSS/OpenETA/tree/openeta-for-codex) | Lightweight Codex TUI integration for LIBERO |
+| [`dev/real-robot-deployment`](https://github.com/OpenMOSS/OpenETA/tree/dev/real-robot-deployment) | Real-robot deployment stack and hardware interfaces (UR5e / RealSense) |
+| [`OpenETA7/ETA-Harness`](https://github.com/OpenETA7/ETA-Harness) | Sibling multi-embodiment & real Franka/DROID repository (`readback → preview → execute`, PiPER, Galaxea R1 Pro); shares the pluggable `harness.py` loop |
 
 ## Advanced CLI & Multi-Mode Evaluation
 
@@ -106,4 +187,39 @@ python3 deploy/run_libero.py --executor-client "$ETA0_EXECUTOR_CLIENT" \
   --mode teacher --suite libero_10 --task 3 --initial-index 0 --output /tmp/eta0-bowl-teacher
 ```
 
-Use `--planner`, `--supervisor`, `--teacher` (and `--no-*`) to compose legacy advisory roles, `--instruction` to override wording, and `--recover-length` to attempt one direct generation after truncated thinking. See [docs/executor-led.md](docs/executor-led.md) and [docs/libero40.md](docs/libero40.md) for simulator environment wiring and paired 40-task evaluation. Other benchmarks can integrate directly via `harness.run(benchmark, policy, ...)`.
+Use `--planner`, `--supervisor`, `--teacher` (and `--no-*`) to compose legacy advisory roles, `--instruction` to override wording, and `--recover-length` to attempt one direct generation after truncated thinking. See [docs/executor-led.md](docs/executor-led.md), [docs/libero40.md](docs/libero40.md), and [docs/attempt-design-2026-11-24.md](docs/attempt-design-2026-11-24.md) for architecture details and paired 40-task evaluation. Other benchmarks can integrate directly via `harness.run(benchmark, policy, ...)`.
+
+## Acknowledgements
+
+OpenETA's initial simulator integrations were migrated and adapted from
+[RLinf](https://github.com/RLinf/RLinf). The project builds on the open-source robotics and
+inference ecosystems around LIBERO, MuJoCo, robosuite, MetaWorld, ManiSkill, RoboCasa, BEHAVIOR,
+vLLM, DFlash2, and OpenETA-Benchmark, as well as upstream perception and manipulation tools such as
+SAM 3, UniDepth, AnyGrasp, AnyPlace, Contact-GraspNet, GraspGenX, and Molmo.
+
+## Community
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/SII-ZhangYiFei/group-qr/main/group.png" alt="OpenETA WeChat community" width="240">
+</p>
+
+Join the OpenETA community on WeChat (微信技术交流群). Scan the QR code to enter.
+
+## Citation and License
+
+If you find OpenETA useful in your research, please cite:
+
+```bibtex
+@misc{chen2026etanewagenticparadigm,
+      title={ETA: A New Agentic Paradigm for Embodied Tasks},
+      author={Yitong Chen and Zezheng Huai and Sixian Li and Yubang Wang and Haozhe Zhang and Yifei Zhang and Hechang Chen and Jingjing Gong and Yu-Gang Jiang and Xipeng Qiu},
+      year={2026},
+      eprint={2608.03924},
+      archivePrefix={arXiv},
+      primaryClass={cs.RO},
+      url={https://arxiv.org/abs/2608.03924}
+}
+```
+
+OpenETA is licensed under the [Apache License 2.0](LICENSE). Third-party components and migrated
+code remain subject to their respective upstream licenses and retained source-file notices.

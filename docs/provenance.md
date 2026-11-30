@@ -16,10 +16,10 @@ Initial extraction: 2026-11-03, from the owner's PhysLM project.
   `tcp_axes_v2.py` implementations. Both camera views are tested; example RGB
   files are wrist-only. No object-ground-truth labels are supplied to the overlay.
 
-The source code's existing all-rights-reserved notice is retained in LICENSE;
-this repository does not introduce an open-source license. Benchmark imagery
-is retained here as small private experiment examples; upstream benchmark asset
-rights are not changed. No full dataset is redistributed here.
+This repository is licensed under the Apache License 2.0 (see `LICENSE`).
+Third-party components and upstream benchmark assets remain subject to their
+respective upstream licenses. Benchmark imagery retained here consists solely
+of small experiment examples; no full dataset is redistributed here.
 
 The bundled LIBERO simulator entry point (`rollout_libero_minimal.py`) and
 `eta0_sim/` carry the camera capture, calibrated geometry, synchronized gripper,

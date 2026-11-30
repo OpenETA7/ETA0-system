@@ -1,12 +1,44 @@
-# ETA0 System
+# OpenETA
+
+<p align="center">
+  <img src="docs/assets/openeta-header-eta-clear.png" alt="OpenETA — Embodied Task Agent" width="100%">
+</p>
 
 [English](README.md) · [简体中文](README.zh-CN.md) · **日本語**
 
-ETA0-27B（`fullmix step2500`）はユーザーの最終目標を受け取り、1 ラウンド内で自律的に観察・計画・ネイティブ進捗確認・アクション実行を行います。デフォルトの `request` モードでは、実行前に上位マルチモーダルモデルが 2 視点カメラ画像を確認し、必要時のみユーザーへ確認質問を行い、指示を明確化したうえで成功軌跡ライブラリから最大 1 件の例を選択できます。予算を使い切った場合は終了時の環境状態から引き継ぎ内容を更新し、次のラウンドで 27B が同一環境から続行して、ネイティブ成功判定を満たした時点で終了します。上位モデルの応答が空・途中で途切れた・形式不正だった場合は上位予算内で最大 4 回再試行し、それでも失敗した場合は元の指示と確認済み回答のみ（例なし）で 27B が続行します。
+[📄 論文](https://arxiv.org/abs/2608.03924) ·
+[🌐 プロジェクトページ](https://openmoss.ai/OpenETA/) ·
+[🤗 モデル重み (HuggingFace)](https://huggingface.co/OpenETA7/ETA0-27B-PLACEHOLDER) ·
+[💻 GitHub](https://github.com/OpenMOSS/OpenETA)
 
-[27B モデル配備ガイド（vLLM / DFlash2）](docs/serving.md) · [リクエスト単位実行と対照評価](docs/request-harness.md) · [旧版ラウンド内監督方式](docs/executor-led.md) · [ベースハーネス仕様](README.base.md)
+> **知能をデジタル世界から物理世界へと拡張する、新しいエージェントパラダイム。**
 
-27B は自律的に `check_task_completion` を呼び出し、直近のネイティブ評価で達成済みの条件を確認してから次の行動を決定できます。全タスクで同一ツールプロトコルを使用します。この機能のみを検証する場合は `--mode base --completion-query` と `--mode base --no-completion-query` で 27B 単体比較を行えます。40 タスク × 5 初期状態の正式評価は[進捗クエリ対照アブレーション](docs/progress-query-ablation.md)を参照してください。
+物理的知能の本質は、現実世界と閉じた因果ループを形成することにあります。すなわち現在の状態を理解し、行動によって世界を変化させ、その実際の結果を観察して信念を更新し、継続的な相互作用を通じて経験を蓄積することです。最先端のエージェントモデルはすでにデジタル領域でこの能力を発揮し始めていますが、そのループを物理世界へ確実に拡張する基盤が依然として不足しています。
+
+OpenETA は、デジタルエージェント（Digital Agent）から物理エージェント（Physical Agent）への移行を新たなパラダイムとして探求します。身体性知能を単なる「観測から行動への写像」に還元するのではなく、エージェントを世界の因果連鎖の内部に配置することで、知覚・行動・検証・学習をひとつの連続したプロセスとして統合します。
+
+このパラダイムに基づき、現在の `main` ブランチではオープンウェイトの具身モデル **ETA0-27B** を中心とした軽量ワークベンチ＆推論基盤 **ETA0 System** を提供します。ETA0-27B はユーザーの最終目標を受け取り、1 ラウンド内で自律的に観察・計画・ネイティブ進捗確認（`check_task_completion`）・連続アクション実行を行います。任意の上位マルチモーダルモデルはラウンド境界でのみ介入し、必要な確認質問、指示のグラウンディング、成功例や読み取り専用スキルカードの選択、および予算到達後の引き継ぎ改訂を担います。旧 Stage 2 マルチツール基盤は [`harness-stage2`](https://github.com/OpenMOSS/OpenETA/tree/harness-stage2) ブランチに保存されています。
+
+[27B モデル配備ガイド（vLLM / DFlash2）](docs/serving.md) · [リクエスト単位実行と対照評価](docs/request-harness.md) · [進捗クエリ対照アブレーション](docs/progress-query-ablation.md) · [旧版ラウンド内監督方式](docs/executor-led.md) · [ベースハーネス仕様](README.base.md)
+
+## 最新情報（What's New）
+
+- **2026-11-30** — **ETA0-27B & ETA0 System（新 `main`）：** **ETA0-27B** 本体および **DFlash2** 投機的デコーディング用ドラフト重み（**RTX 5090 単GPU での高速ローカル起動に対応**）を公開するとともに、軽量なリクエスト境界ワークベンチをリリースしました。汎用起動スクリプト `deploy/serve_vllm.py`（標準 vLLM / DFlash2）、適応型コンテキスト圧縮、ライブ 2 視点映像・安全停止ボタンを備えたブラウザ **GUI Gate**、宣言的タスクプロファイル＆SHA-256 検証済み読み取り専用スキルカード、およびハードウェア非依存のワンプロンプト配備を提供します。旧 Stage 2 マルチツール基盤は [`harness-stage2`](https://github.com/OpenMOSS/OpenETA/tree/harness-stage2) ブランチへアーカイブしました。
+
+- **2026-10-16** — **RoboDojo + 人間協調型 Harness RSI：**
+  [`robodojo-v112`](https://github.com/OpenMOSS/OpenETA/tree/robodojo-v112) ブランチで RoboDojo 向け Codex CLI ハーネスを追加。42 タスク・**GPT-6 Astra / high** での暫定累積カバレッジは **54.8% Pass@1 → 64.3% RSI Pass@2 → 66.7% RSI Pass@3** を達成しました（バージョン横断・人間補助付きの中間値）。
+  [セットアップ](https://github.com/OpenMOSS/OpenETA/blob/robodojo-v112/docs/robodojo-v112.md) ·
+  [評価プロトコルと詳細結果](https://github.com/OpenMOSS/OpenETA/blob/harness-stage2/docs/robodojo-rsi-results.md)
+
+  ![RoboDojo interim RSI cumulative success coverage](docs/assets/robodojo-rsi-progress-20261016.png)
+
+- **2026-09-06** — **Stage 2 Agent Harness：** 35 の検証済みツール契約・永続ロールアウト付き有界コンテキスト・Human VLM コンソールを備えた Stage 2 閉ループ基盤を公開（現在は [`harness-stage2`](https://github.com/OpenMOSS/OpenETA/tree/harness-stage2) に保存）。
+
+- **2026-08-03** — **OpenETA for Codex：** [`openeta-for-codex`](https://github.com/OpenMOSS/OpenETA/tree/openeta-for-codex) ブランチを公開。`gpt-5.6-sol`（medium reasoning effort）により全 130 LIBERO タスクで **70.8% Pass@1**・**90.0% Pass@5** を達成。
+
+- **2026-07-27** — **実機配備：** 実機配備スタック・ハードウェアインタフェースを含む [`dev/real-robot-deployment`](https://github.com/OpenMOSS/OpenETA/tree/dev/real-robot-deployment) ブランチを公開。
+
+- **2026-07-25** — **Physical Hello World：** エージェントループを物理世界へ拡張する OpenETA 初回公開。
 
 ## モデル重みと推論配備（HuggingFace）
 
@@ -33,7 +65,7 @@ RTX 5090 単GPU／マルチ GPU 推奨設定、量子化オプション、`--dry
 
 ターミナル実行権限を持つコーディングエージェント（Claude Code、Codex、Cursor、Antigravity など）へ以下をそのまま送信してください：
 
-> `OpenETA7/ETA0-system` をクローンし、README に従って ETA0 System をセットアップして 1 件のリクエストを完走させてください。特定のハードウェアや推論基盤を前提にせず、まず現在の OS・GPU/VRAM・Python・オフスクリーン描画環境を確認してください。そのうえで私の実際の 27B 環境（既存の OpenAI 互換エンドポイントを再利用、`deploy/serve_vllm.py` でローカルまたはリモート GPU に標準 vLLM または DFlash2 で 27B を起動、あるいは 27B 未準備ならオフライン対話デモで先に検証）に応じて不足している必須設定だけを質問し、準備完了後に可能なら `--gate` ブラウザ引き継ぎ UI 付きで実行して、検出環境・採用した配備ルート・有効化した機能・環境検証目標・成功フラグ・レシートのパスを報告してください。
+> `OpenMOSS/OpenETA` をクローンし、README に従って ETA0 System をセットアップして 1 件のリクエストを完走させてください。特定のハードウェアや推論基盤を前提にせず、まず現在の OS・GPU/VRAM・Python・オフスクリーン描画環境を確認してください。そのうえで私の実際の 27B 環境（既存の OpenAI 互換エンドポイントを再利用、`deploy/serve_vllm.py` でローカルまたはリモート GPU に標準 vLLM または DFlash2 で 27B を起動、あるいは 27B 未準備ならオフライン対話デモで先に検証）に応じて不足している必須設定だけを質問し、準備完了後に可能なら `--gate` ブラウザ引き継ぎ UI 付きで実行して、検出環境・採用した配備ルート・有効化した機能・環境検証目標・成功フラグ・レシートのパスを報告してください。
 
 ### コーディングエージェント配備ルート判断表（ハードウェア非依存）
 
@@ -74,8 +106,6 @@ python3 deploy/first_run.py --profile configs/profiles/libero_object_default.jso
 
 **ビジュアル GUI Gate の起動**：`python3 deploy/first_run.py --gate 8765` を実行し、端末に表示された `#<token>` 付き完全 URL をブラウザで開きます。リモート環境の場合は先にローカル PC から `ssh -N -L 8765:127.0.0.1:8765 <SSH エイリアス>` を実行してください。5 段階ステッパー、拡大ライトボックス付き 2 視点カメラモニタ、シーンテレメトリ、確認対話履歴、指示差分バッジとワンクリック復元、デモ採用トグル、**実行中ライブ映像更新と安全停止ボタン**、コピー可能な完了レシートを備えています。`--gate` を省略するとヘッドレスで直接実行されます。
 
-**マルチロボット・実機エコシステム**：本リポジトリは ETA0-27B 向けリクエストコンソールと LIBERO 評価に特化しており、コア制御ループ [harness.py](harness.py) は差し替え可能な `observation_writer`・`query_backend`・`try_render_tcp_overlay` を提供します。双腕 PiPER・Galaxea R1 Pro・実機 Franka/DROID アダプタ（`readback → preview → execute` 3 段階オンボーディング）は姉妹リポジトリ [OpenETA7/ETA-Harness](https://github.com/OpenETA7/ETA-Harness) をご参照ください。設計背景と過去実験の詳細は[11 月 24 日設計提案](docs/attempt-design-2026-11-24.md)にまとめています。
-
 ## ローカル・オフライン体験
 
 Python 3.10 以上が必要です。スクリプトモデルと 2 ステップ模擬ロボットを使い、GPU や API キーなしで 2 ラウンド継続と GUI Gate の全フローを体験できます。
@@ -88,6 +118,17 @@ uv pip install -e '.[dev]'
 .venv/bin/python examples/request_demo.py --gate 8765 --output outputs/gui-demo
 .venv/bin/python -m pytest -q
 ```
+
+## リポジトリブランチとエコシステム
+
+| ブランチ / リポジトリ | 概要 |
+|---|---|
+| `main`（現在） | **ETA0-27B & ETA0 System**：リクエスト境界ワークベンチ、vLLM/DFlash2 配備、GUI Gate、LIBERO 評価、プロファイル＆読み取り専用スキルカード |
+| [`harness-stage2`](https://github.com/OpenMOSS/OpenETA/tree/harness-stage2) | 旧 Stage 2 汎用マルチツール基盤（35 MCP ツール契約、TUI、MetaWorld / ManiSkill / RoboCasa / BEHAVIOR / Genesis） |
+| [`robodojo-v112`](https://github.com/OpenMOSS/OpenETA/tree/robodojo-v112) | RoboDojo Codex CLI 評価および RSI 実験ブランチ |
+| [`openeta-for-codex`](https://github.com/OpenMOSS/OpenETA/tree/openeta-for-codex) | LIBERO 向け軽量 Codex TUI 統合ブランチ |
+| [`dev/real-robot-deployment`](https://github.com/OpenMOSS/OpenETA/tree/dev/real-robot-deployment) | 実機配備スタック＆ハードウェアインタフェース（UR5e / RealSense） |
+| [`OpenETA7/ETA-Harness`](https://github.com/OpenETA7/ETA-Harness) | マルチロボット＆実機 Franka/DROID 姉妹リポジトリ（`readback → preview → execute`、PiPER、Galaxea R1 Pro）。差し替え可能な `harness.py` ループを共有 |
 
 ## 詳細 CLI とマルチモード評価
 
@@ -106,4 +147,34 @@ python3 deploy/run_libero.py --executor-client "$ETA0_EXECUTOR_CLIENT" \
   --mode teacher --suite libero_10 --task 3 --initial-index 0 --output /tmp/eta0-bowl-teacher
 ```
 
-`--planner` / `--supervisor` / `--teacher`（および `--no-*`）の組み合わせや `--instruction`、`--recover-length`、LIBERO-40 対照評価の詳細は[接続ガイド](docs/executor-led.md)と[LIBERO-40 評価ガイド](docs/libero40.md)を参照してください。他のベンチマークも `harness.run(benchmark, policy, ...)` から直接統合できます。
+`--planner` / `--supervisor` / `--teacher`（および `--no-*`）の組み合わせや `--instruction`、`--recover-length`、LIBERO-40 対照評価の詳細は[接続ガイド](docs/executor-led.md)、[LIBERO-40 評価ガイド](docs/libero40.md)、[11 月 24 日設計提案](docs/attempt-design-2026-11-24.md)を参照してください。他のベンチマークも `harness.run(benchmark, policy, ...)` から直接統合できます。
+
+## 謝辞
+
+OpenETA の初期シミュレータ統合は [RLinf](https://github.com/RLinf/RLinf) から移植・適応されました。本プロジェクトは LIBERO、MuJoCo、robosuite、MetaWorld、ManiSkill、RoboCasa、BEHAVIOR、vLLM、DFlash2、OpenETA-Benchmark などのオープンソース基盤、ならびに SAM 3、UniDepth、AnyGrasp、AnyPlace、Contact-GraspNet、GraspGenX、Molmo の成果に支えられています。
+
+## コミュニティ
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/SII-ZhangYiFei/group-qr/main/group.png" alt="OpenETA WeChat community" width="240">
+</p>
+
+OpenETA WeChat 技術コミュニティへは上記 QR コードからご参加いただけます。
+
+## 引用とライセンス
+
+研究で OpenETA をご利用の際は以下をご引用ください：
+
+```bibtex
+@misc{chen2026etanewagenticparadigm,
+      title={ETA: A New Agentic Paradigm for Embodied Tasks},
+      author={Yitong Chen and Zezheng Huai and Sixian Li and Yubang Wang and Haozhe Zhang and Yifei Zhang and Hechang Chen and Jingjing Gong and Yu-Gang Jiang and Xipeng Qiu},
+      year={2026},
+      eprint={2608.03924},
+      archivePrefix={arXiv},
+      primaryClass={cs.RO},
+      url={https://arxiv.org/abs/2608.03924}
+}
+```
+
+OpenETA は [Apache License 2.0](LICENSE) の下で公開されています。サードパーティ製コンポーネントおよび移植コードにはそれぞれのライセンスと著作権表示が適用されます。
