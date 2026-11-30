@@ -46,7 +46,7 @@ def test_build_vllm_command_standard_and_dflash2():
     std_profile = serve_vllm.choose_profile(rtx5090, dflash=False)
     std_cmd = serve_vllm.build_vllm_command(
         python="/usr/bin/python3",
-        model="OpenETA7/ETA0-27B-PLACEHOLDER",
+        model="OpenMOSS-Team/ETA0-preview-27B",
         served_model_name="eta0-27b",
         host="127.0.0.1",
         port=18680,
@@ -62,19 +62,19 @@ def test_build_vllm_command_standard_and_dflash2():
     df_profile = serve_vllm.choose_profile(rtx5090, dflash=True)
     df_cmd = serve_vllm.build_vllm_command(
         python="/usr/bin/python3",
-        model="OpenETA7/ETA0-27B-PLACEHOLDER",
+        model="OpenMOSS-Team/ETA0-preview-27B",
         served_model_name="eta0-27b",
         host="127.0.0.1",
         port=18680,
         profile=df_profile,
-        draft="OpenETA7/ETA0-27B-DFlash2-PLACEHOLDER",
+        draft="OpenMOSS-Team/ETA0-preview-27B-DFlash2",
         num_speculative_tokens=7,
         extra_args=("--enforce-eager",),
     )
     spec = json.loads(df_cmd[df_cmd.index("--speculative-config") + 1])
     assert spec == {
         "method": "dflash",
-        "model": "OpenETA7/ETA0-27B-DFlash2-PLACEHOLDER",
+        "model": "OpenMOSS-Team/ETA0-preview-27B-DFlash2",
         "num_speculative_tokens": 7,
     }
     assert df_cmd[df_cmd.index("--block-size") + 1] == "128"
@@ -91,9 +91,9 @@ def test_dry_run_and_private_client_file(tmp_path, monkeypatch, capsys):
     serve_vllm.main(
         [
             "--model",
-            "OpenETA7/ETA0-27B-PLACEHOLDER",
+            "OpenMOSS-Team/ETA0-preview-27B",
             "--draft",
-            "OpenETA7/ETA0-27B-DFlash2-PLACEHOLDER",
+            "OpenMOSS-Team/ETA0-preview-27B-DFlash2",
             "--client-file",
             str(client),
             "--dry-run",

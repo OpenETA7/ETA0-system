@@ -8,7 +8,7 @@
 
 [📄 論文](https://arxiv.org/abs/2608.03924) ·
 [🌐 プロジェクトページ](https://openmoss.ai/OpenETA/) ·
-[🤗 モデル重み (HuggingFace)](https://huggingface.co/OpenETA7/ETA0-27B-PLACEHOLDER) ·
+[🤗 モデル重み (HuggingFace)](https://huggingface.co/collections/OpenMOSS-Team/openeta) ·
 [💻 GitHub](https://github.com/OpenMOSS/OpenETA)
 
 > **知能をデジタル世界から物理世界へと拡張する、新しいエージェントパラダイム。**
@@ -40,23 +40,23 @@ OpenETA は、デジタルエージェント（Digital Agent）から物理エ�
 
 - **2026-07-25** — **Physical Hello World：** エージェントループを物理世界へ拡張する OpenETA 初回公開。
 
-## モデル重みと推論配備（HuggingFace）
+## モデル重みと推論配備（[HuggingFace コレクション](https://huggingface.co/collections/OpenMOSS-Team/openeta)）
 
-| 重み | 用途 | HuggingFace リポジトリ（公開前に正式 URL へ置換） |
+| 重み | 用途 | HuggingFace リポジトリ |
 |---|---|---|
-| **ETA0-27B** | メイン実行モデル（標準 vLLM / DFlash2 対応） | `https://huggingface.co/OpenETA7/ETA0-27B-PLACEHOLDER` |
-| **ETA0-27B-DFlash2** | DFlash2 投機的デコーディング用ドラフト重み（**RTX 5090 単GPU での高速ローカル起動に対応**） | `https://huggingface.co/OpenETA7/ETA0-27B-DFlash2-PLACEHOLDER` |
+| **ETA0-preview-27B** | メイン実行モデル（BF16、Qwen3.8-27B ベース、標準 vLLM / DFlash2 対応） | [OpenMOSS-Team/ETA0-preview-27B](https://huggingface.co/OpenMOSS-Team/ETA0-preview-27B) |
+| **ETA0-preview-27B-DFlash2** | DFlash2 投機的デコーディング用ドラフト重み（~1.92B BF16、**RTX 5090 単GPU での高速ローカル起動に対応**） | [OpenMOSS-Team/ETA0-preview-27B-DFlash2](https://huggingface.co/OpenMOSS-Team/ETA0-preview-27B-DFlash2) |
 
 本リポジトリには社内パス依存を排除した汎用起動スクリプト [deploy/serve_vllm.py](deploy/serve_vllm.py) が含まれており、ローカル NVIDIA GPU の枚数と VRAM を自動検出して TP・コンテキスト長を決定し、512×512 画像カナリア検証後に `client.json` を自動出力します：
 
 ```bash
 # 方式 1：標準 vLLM（GPU 枚数・VRAM に応じて TP とコンテキスト長を自動設定）
-python3 deploy/serve_vllm.py --model OpenETA7/ETA0-27B-PLACEHOLDER
+python3 deploy/serve_vllm.py --model OpenMOSS-Team/ETA0-preview-27B
 
 # 方式 2：vLLM + DFlash2 投機的デコーディング（例：RTX 5090 単GPU ローカル高速配備）
 python3 deploy/serve_vllm.py \
-  --model OpenETA7/ETA0-27B-PLACEHOLDER \
-  --draft OpenETA7/ETA0-27B-DFlash2-PLACEHOLDER
+  --model OpenMOSS-Team/ETA0-preview-27B \
+  --draft OpenMOSS-Team/ETA0-preview-27B-DFlash2
 ```
 
 RTX 5090 単GPU／マルチ GPU 推奨設定、量子化オプション、`--dry-run` 確認、リモート接続手順は[27B モデル配備ガイド](docs/serving.md)を参照してください。

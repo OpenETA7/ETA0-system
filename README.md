@@ -8,7 +8,7 @@
 
 [📄 Paper](https://arxiv.org/abs/2608.03924) ·
 [🌐 Project Page](https://openmoss.ai/OpenETA/) ·
-[🤗 Models (HuggingFace)](https://huggingface.co/OpenETA7/ETA0-27B-PLACEHOLDER) ·
+[🤗 Models (HuggingFace)](https://huggingface.co/collections/OpenMOSS-Team/openeta) ·
 [💻 GitHub](https://github.com/OpenMOSS/OpenETA)
 
 > **A new agentic paradigm for moving intelligence from the digital world into the physical world.**
@@ -80,23 +80,23 @@ handoffs after budget exhaustion. The previous Stage 2 multi-tool harness is pre
 - **2026-07-25** — **Physical Hello World:** OpenETA's first public release, extending the agentic
   loop from the digital domain into the physical world.
 
-## Model Weights & Inference Serving (HuggingFace)
+## Model Weights & Inference Serving ([HuggingFace Collection](https://huggingface.co/collections/OpenMOSS-Team/openeta))
 
-| Weights | Purpose | HuggingFace Repository (placeholders prior to release) |
+| Weights | Purpose | HuggingFace Repository |
 |---|---|---|
-| **ETA0-27B** | Main embodied executor (supports standard vLLM and DFlash2) | `https://huggingface.co/OpenETA7/ETA0-27B-PLACEHOLDER` |
-| **ETA0-27B-DFlash2** | Companion DFlash2 speculative decoding draft weights (**fast single-GPU RTX 5090 local deployment**) | `https://huggingface.co/OpenETA7/ETA0-27B-DFlash2-PLACEHOLDER` |
+| **ETA0-preview-27B** | Main embodied executor (BF16, Qwen3.8-27B derivative, supports standard vLLM and DFlash2) | [OpenMOSS-Team/ETA0-preview-27B](https://huggingface.co/OpenMOSS-Team/ETA0-preview-27B) |
+| **ETA0-preview-27B-DFlash2** | Companion DFlash2 speculative decoding draft weights (~1.92B BF16, **fast single-GPU RTX 5090 local deployment**) | [OpenMOSS-Team/ETA0-preview-27B-DFlash2](https://huggingface.co/OpenMOSS-Team/ETA0-preview-27B-DFlash2) |
 
 This repository ships a portable, cluster-agnostic launcher [deploy/serve_vllm.py](deploy/serve_vllm.py) that detects local NVIDIA GPUs and VRAM, selects tensor parallelism and context length automatically, verifies multimodal inference with a 512×512 visual canary, and writes a private `client.json`:
 
 ```bash
 # Option 1: Standard vLLM (auto TP and context length based on detected GPUs)
-python3 deploy/serve_vllm.py --model OpenETA7/ETA0-27B-PLACEHOLDER
+python3 deploy/serve_vllm.py --model OpenMOSS-Team/ETA0-preview-27B
 
 # Option 2: vLLM + DFlash2 speculative decoding (e.g. fast local single-GPU RTX 5090)
 python3 deploy/serve_vllm.py \
-  --model OpenETA7/ETA0-27B-PLACEHOLDER \
-  --draft OpenETA7/ETA0-27B-DFlash2-PLACEHOLDER
+  --model OpenMOSS-Team/ETA0-preview-27B \
+  --draft OpenMOSS-Team/ETA0-preview-27B-DFlash2
 ```
 
 See the [27B Serving Guide](docs/serving.md) for single-RTX-5090 / multi-GPU profiles, quantization options, `--dry-run` inspection, and remote access.

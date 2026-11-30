@@ -19,8 +19,8 @@ else:
     import libero40 as batch
 
 MODEL = os.environ.get("ETA0_SERVED_MODEL", "eta0-27b")
-TARGET = os.environ.get("ETA0_MODEL_PATH", "OpenETA7/ETA0-27B-PLACEHOLDER")
-DRAFT = os.environ.get("ETA0_DFLASH_DRAFT", "OpenETA7/ETA0-27B-DFlash2-PLACEHOLDER")
+TARGET = os.environ.get("ETA0_MODEL_PATH", "OpenMOSS-Team/ETA0-preview-27B")
+DRAFT = os.environ.get("ETA0_DFLASH_DRAFT", "OpenMOSS-Team/ETA0-preview-27B-DFlash2")
 
 ROOT = Path(__file__).resolve().parents[1]
 STATES = ROOT / "experiments/libero40-progress-states.json"

@@ -8,7 +8,7 @@
 
 [📄 论文](https://arxiv.org/abs/2608.03924) ·
 [🌐 项目主页](https://openmoss.ai/OpenETA/) ·
-[🤗 模型权重 (HuggingFace)](https://huggingface.co/OpenETA7/ETA0-27B-PLACEHOLDER) ·
+[🤗 模型权重 (HuggingFace)](https://huggingface.co/collections/OpenMOSS-Team/openeta) ·
 [💻 GitHub](https://github.com/OpenMOSS/OpenETA)
 
 > **一种将智能从数字世界迁移到物理世界的全新智能体范式。**
@@ -53,23 +53,23 @@ OpenETA 将从数字智能体（Digital Agent）到物理智能体（Physical Ag
 
 - **2026-07-25** — **物理世界 Hello World：** OpenETA 首次公开发布，将智能体循环从数字领域延伸至物理世界。
 
-## 模型权重与推理部署（HuggingFace）
+## 模型权重与推理部署（[HuggingFace 合集](https://huggingface.co/collections/OpenMOSS-Team/openeta)）
 
-| 权重 | 用途 | HuggingFace 链接（发布前替换占位符） |
+| 权重 | 用途 | HuggingFace 仓库 |
 |---|---|---|
-| **ETA0-27B** | 主执行模型（支持标准 vLLM 与 DFlash2） | `https://huggingface.co/OpenETA7/ETA0-27B-PLACEHOLDER` |
-| **ETA0-27B-DFlash2** | 配套 DFlash2 投机解码草稿权重（支持**单卡 RTX 5090 本地高速开箱部署**） | `https://huggingface.co/OpenETA7/ETA0-27B-DFlash2-PLACEHOLDER` |
+| **ETA0-preview-27B** | 主执行模型（BF16，基于 Qwen3.8-27B 微调，支持标准 vLLM 与 DFlash2） | [OpenMOSS-Team/ETA0-preview-27B](https://huggingface.co/OpenMOSS-Team/ETA0-preview-27B) |
+| **ETA0-preview-27B-DFlash2** | 配套 DFlash2 投机解码草稿权重（~1.92B BF16，支持**单卡 RTX 5090 本地高速开箱部署**） | [OpenMOSS-Team/ETA0-preview-27B-DFlash2](https://huggingface.co/OpenMOSS-Team/ETA0-preview-27B-DFlash2) |
 
 本仓库提供无内网路径硬编码的通用启动脚本 [deploy/serve_vllm.py](deploy/serve_vllm.py)，自动按本地 GPU 数量与显存配置 TP 和上下文长度、完成 512×512 视觉验收并生成 `client.json`：
 
 ```bash
 # 方案 1：标准 vLLM（自动按卡数配置 TP 与上下文）
-python3 deploy/serve_vllm.py --model OpenETA7/ETA0-27B-PLACEHOLDER
+python3 deploy/serve_vllm.py --model OpenMOSS-Team/ETA0-preview-27B
 
 # 方案 2：vLLM + DFlash2 投机解码（如单卡 RTX 5090 本地高速部署）
 python3 deploy/serve_vllm.py \
-  --model OpenETA7/ETA0-27B-PLACEHOLDER \
-  --draft OpenETA7/ETA0-27B-DFlash2-PLACEHOLDER
+  --model OpenMOSS-Team/ETA0-preview-27B \
+  --draft OpenMOSS-Team/ETA0-preview-27B-DFlash2
 ```
 
 更多单卡 RTX 5090 / 多卡参数、量化选项、`--dry-run` 预览与跨机访问说明见[27B 模型部署指南](docs/serving.md)。

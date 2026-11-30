@@ -2,12 +2,14 @@
 
 `deploy/serve_vllm.py` 是面向外部与本地设备的通用启动器：无内网路径硬编码，自动探测本地 NVIDIA GPU 数量与显存、选择合适的张量并行度（TP）和上下文长度、执行 512×512 视觉 Canary 验收，并生成供 `deploy/first_run.py` 直接读取的私有 `client.json`。
 
-## HuggingFace 模型权重（发布占位符）
+## HuggingFace 模型权重（[OpenETA Collection](https://huggingface.co/collections/OpenMOSS-Team/openeta)）
 
-| 组件 | 作用 | HuggingFace 仓库（发布前替换为正式链接） |
+| 组件 | 规格与作用 | HuggingFace 仓库 |
 |---|---|---|
-| **ETA0-27B 主模型** | 自主观察、规划、进度查询与动作执行 | `https://huggingface.co/OpenETA7/ETA0-27B-PLACEHOLDER` |
-| **ETA0-27B-DFlash2 草稿模型** | DFlash2 投机解码加速权重（可选） | `https://huggingface.co/OpenETA7/ETA0-27B-DFlash2-PLACEHOLDER` |
+| **ETA0-preview-27B** | 主执行模型（BF16，基于 Qwen3.8-27B 微调，Apache-2.0） | [OpenMOSS-Team/ETA0-preview-27B](https://huggingface.co/OpenMOSS-Team/ETA0-preview-27B) |
+| **ETA0-preview-27B-DFlash2** | 配套 DFlash2 投机解码草稿模型（~1.92B BF16 / 3.85 GB，Apache-2.0，可选） | [OpenMOSS-Team/ETA0-preview-27B-DFlash2](https://huggingface.co/OpenMOSS-Team/ETA0-preview-27B-DFlash2) |
+
+> **运行时提示**：主模型使用 `Qwen3_5ForConditionalGeneration` 架构，请使用支持该架构与随附 chat template 的 Transformers / vLLM 运行时。DFlash2 草稿模型须与主模型配合在支持 `method: dflash` 的运行时中加载。
 
 ## 两种部署方案
 
@@ -33,7 +35,7 @@
 
 ```bash
 python3 deploy/serve_vllm.py \
-  --model OpenETA7/ETA0-27B-PLACEHOLDER \
+  --model OpenMOSS-Team/ETA0-preview-27B \
   --dry-run
 ```
 
@@ -41,7 +43,7 @@ python3 deploy/serve_vllm.py \
 
 ```bash
 python3 deploy/serve_vllm.py \
-  --model OpenETA7/ETA0-27B-PLACEHOLDER \
+  --model OpenMOSS-Team/ETA0-preview-27B \
   --port 18680
 ```
 
@@ -49,8 +51,8 @@ python3 deploy/serve_vllm.py \
 
 ```bash
 python3 deploy/serve_vllm.py \
-  --model OpenETA7/ETA0-27B-PLACEHOLDER \
-  --draft OpenETA7/ETA0-27B-DFlash2-PLACEHOLDER \
+  --model OpenMOSS-Team/ETA0-preview-27B \
+  --draft OpenMOSS-Team/ETA0-preview-27B-DFlash2 \
   --port 18680
 ```
 

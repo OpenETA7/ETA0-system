@@ -20,9 +20,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-# Placeholders to be updated with the published HuggingFace model repositories before release.
-DEFAULT_MODEL_REPO = "https://huggingface.co/OpenETA7/ETA0-27B-PLACEHOLDER"
-DEFAULT_DRAFT_REPO = "https://huggingface.co/OpenETA7/ETA0-27B-DFlash2-PLACEHOLDER"
+COLLECTION_URL = "https://huggingface.co/collections/OpenMOSS-Team/openeta"
+DEFAULT_MODEL_REPO = "OpenMOSS-Team/ETA0-preview-27B"
+DEFAULT_DRAFT_REPO = "OpenMOSS-Team/ETA0-preview-27B-DFlash2"
 DEFAULT_SERVED_NAME = "eta0-27b"
 DEFAULT_PORT = 18680
 
@@ -287,12 +287,12 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "--model",
-        required=True,
-        help="HuggingFace repo ID or local path to the ETA0-27B weights",
+        default=DEFAULT_MODEL_REPO,
+        help=f"HuggingFace repo ID or local path (default: {DEFAULT_MODEL_REPO})",
     )
     p.add_argument(
         "--draft",
-        help="optional HuggingFace repo ID or local path to DFlash2 draft weights",
+        help=f"optional DFlash2 draft repo ID or local path (e.g. {DEFAULT_DRAFT_REPO})",
     )
     p.add_argument("--served-model-name", default=DEFAULT_SERVED_NAME)
     p.add_argument("--host", default="127.0.0.1", help="bind address (use 0.0.0.0 for remote)")
