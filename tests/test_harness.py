@@ -144,3 +144,49 @@ def test_truncated_reply_is_logged_but_not_replayed(tmp_path, reasoning_key):
     events = (tmp_path / "run/events.jsonl").read_text()
     assert "unfinished-thinking-marker" in events
 
+
+@pytest.mark.parametrize("content,expected", [
+    ('<action stage="move" observation_id="frame-0" coordinate_frame="arm_base">'
+     '<effector name="left" position_mm="1 2 3" rotation_vector_deg="0 90 0" gripper="hold"/>'
+     '<effector name="right" position_mm="4 5 6" rotation_vector_deg="0 0 0" gripper="open"/>'
+     '</action>', {"stage":"move","observation_id":"frame-0","coordinate_frame":"arm_base",
+        "effectors":{"left":{"position_mm":[1,2,3],"rotation_vector_deg":[0,90,0],"gripper":"hold"},
+                     "right":{"position_mm":[4,5,6],"rotation_vector_deg":[0,0,0],"gripper":"open"}}}),
+    ('<action stage="bbox" observation_id="frame-0" arm="left" camera="agentview" '
+     'target="shirt cuff" bbox_xyxy_px="10 20 30 40"/>',
+     {"stage":"bbox","observation_id":"frame-0","arm":"left","camera":"agentview",
+      "target":"shirt cuff","bbox_xyxy_px":[10,20,30,40]}),
+    ('<action stage="maker_point" observation_id="frame-0" arm="right" camera="right_wrist" '
+     'point_xy_px="12,34"/>',
+     {"stage":"maker_point","observation_id":"frame-0","arm":"right","camera":"right_wrist",
+      "point_xy_px":[12,34]}),
+    ('<action stage="finish" observation_id="frame-0"/>',
+     {"stage":"finish","observation_id":"frame-0"}),
+])
+def test_parse_qwen_xml_action_forms(content, expected):
+    from harness import parse_action
+    assert parse_action(content) == expected
+
+
+def test_json_and_xml_actions_both_dispatch_through_same_harness(tmp_path):
+    from harness import parse_action
+    json_action = {"stage":"move","observation_id":"frame-0"}
+    xml_action = '<action stage="move" observation_id="frame-0"/>'
+    assert parse_action(json.dumps(json_action)) == parse_action(xml_action)
+    for content in ('<!DOCTYPE action [<!ENTITY x "boom">]><action stage="finish"/>',
+                    '<action stage="move"><effector name="left"/><effector name="left"/></action>'):
+        with pytest.raises(ValueError):
+            parse_action(content)
+
+
+def test_xml_action_can_execute_and_json_finish_still_works(tmp_path):
+    robot = Robot()
+    replies = iter([
+        {"choices":[{"finish_reason":"stop","message":{"content":
+            '<action stage="move" observation_id="frame-0"/>'}}]},
+        response(stage="finish", oid="frame-1"),
+    ])
+    result = invoke(tmp_path, robot, lambda messages: next(replies))
+    assert result["actions"] == 1 and result["reason"] == "native_success"
+    assert robot.steps == 1
+

@@ -78,7 +78,11 @@ def parse_action(content):
         content = content.split("\n", 1)[1].rsplit("```", 1)[0]
     if not content:
         raise ValueError("empty action response")
-    action = json.loads(content)
+    if content.lstrip().startswith("<"):
+        from action_format import parse_xml_action
+        action = parse_xml_action(content)
+    else:
+        action = json.loads(content)
     if not isinstance(action, dict):
         raise ValueError("one JSON object required")
     return action

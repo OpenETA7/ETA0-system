@@ -27,7 +27,7 @@ eta0_gate = ["*.html", "*.css", "*.js"]
 
 [tool.setuptools]
 packages = ["eta0_sim", "eta0_gate", "piper_bridge", "robot_adapters"]
-py-modules = ["piper_run", "harness", "tcp_overlay", "tcp_overlay_adapter", "visual_query", "rollout_context", "hierarchy", "executor_led", "libero_semantics", "request_harness", "preparation_relay", "skill_cards", "eta0_run", "rollout_libero_minimal"]
+py-modules = ["action_format", "piper_run", "harness", "tcp_overlay", "tcp_overlay_adapter", "visual_query", "rollout_context", "hierarchy", "executor_led", "libero_semantics", "request_harness", "preparation_relay", "skill_cards", "eta0_run", "rollout_libero_minimal"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -10,14 +10,18 @@ from harness import Observation, QueryResult
 from piper_bridge.feasibility import validate_dual
 from piper_bridge.planning_context import PLANNING_RULES, constraint_packet, with_constraints
 
-ACTION_PROMPT = '''You control two Piper arms. Return exactly one JSON object per decision.\nGeneration budget: reasoning and final output share a hard limit of 32768 tokens.
+ACTION_PROMPT = '''You control two Piper arms. Return exactly one action per decision, as one JSON object or a single XML action.
+XML-native checkpoints may use these forms (JSON is also accepted):
+Move: <action stage="move" observation_id="CURRENT" coordinate_frame="arm_base"><effector name="left" position_mm="x y z" rotation_vector_deg="rx ry rz" gripper="hold"/><effector name="right" position_mm="x y z" rotation_vector_deg="rx ry rz" gripper="hold"/></action>
+BBox: <action stage="bbox" observation_id="CURRENT" arm="left" camera="agentview" target="object and feature" bbox_xyxy_px="x0 y0 x1 y1"/>. Point: <action stage="maker_point" observation_id="CURRENT" arm="left" camera="agentview" point_xy_px="x y"/>. Finish: <action stage="finish" observation_id="CURRENT"/>.
+Generation budget: reasoning and final output share a hard limit of 32768 tokens.
 Use concise reasoning, normally at most 2048 tokens, and reserve at least 1024 tokens
 for the final action JSON. Finish well before the hard limit; do not use the budget
 as a target. Do not repeat the task, previous reasoning, or long speculative geometry
 calculations. Use measured feedback and the supplied constraints to choose only the
 next decision. If evidence is insufficient, make an allowed visual query rather than
 speculating or guessing a physical action. Keep all safety and validation requirements.
-Return the single complete action JSON promptly, with no prose in the final output.
+Return one complete JSON or XML action promptly, with no prose or multiple actions.
 Every action contains the current observation_id. Images use visible 512x512 pixels,
 origin top-left; do not rotate/mirror pixels using calibration metadata.
 Select an object with {"stage":"bbox","observation_id":"CURRENT","arm":"left",
