@@ -1,0 +1,110 @@
+{
+  "robot_id": "01",
+  "ssh": {
+    "user": "fnlp",
+    "host": "robot01.e-forge.org",
+    "port": 22
+  },
+  "task": {
+    "name": "fold_garment",
+    "instruction": "依次完成衣服折叠，每步后重新观察衣物实际位置：\n1. 右臂抓住第一个袖口，将袖口放到衣服下摆附近并平放。\n2. 右臂再抓住另一个袖口，将袖口放到衣服下摆附近并平放。\n3. 双臂协同把衣服下半部分对折到上半部分。\n4. 左臂将衣服左半部分对折到右边。\n只有通过新观测确认折叠结果后才结束。不要假设袖口在画面中的方位。",
+    "ordered_stages": [
+      "right_place_first_sleeve_near_hem",
+      "right_place_second_sleeve_near_hem",
+      "both_fold_lower_half_onto_upper_half",
+      "left_fold_left_half_onto_right_half"
+    ],
+    "task_file": "configs/robots/robot01.task.txt"
+  },
+  "runtime": {
+    "repository": "/home/fnlp/sxli/Stage2-k3-real-branch",
+    "robot_config": "real/config/piper_k3_robot01_dual.json",
+    "camera_configured": [
+      "ego_rgb_right",
+      "left_wrist_rgb",
+      "right_wrist_rgb"
+    ],
+    "camera_devices": [
+      "http://127.0.0.1:8093/frame.jpg",
+      "http://127.0.0.1:8092/frame.jpg",
+      "http://127.0.0.1:8094/frame.jpg"
+    ],
+    "robot_config_verified": false,
+    "task_configured": true,
+    "current_scene_note": "ego view is largely occluded by the garment; acquire fresh multi-view observation before acting",
+    "hardware_preflight_ready": true,
+    "verified_arm_mapping": {
+      "left": "can0",
+      "right": "can_right",
+      "source": "docs/calibration-results-20261027/robot01-automatic-config.json"
+    },
+    "last_readonly_preflight": {
+      "left": {
+        "can": "can0",
+        "ready": true,
+        "enabled": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "arm_status": 0,
+        "motion_status": 0,
+        "ctrl_mode": 1,
+        "err_code": 0
+      },
+      "right": {
+        "can": "can_right",
+        "ready": true,
+        "enabled": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "arm_status": 0,
+        "motion_status": 0,
+        "ctrl_mode": 1,
+        "err_code": 0
+      },
+      "note": "full dual-arm hardware gate now passes after measured-hold recovery"
+    },
+    "blocker": "Hardware, RGB-D and model preflights pass. Do not dispatch physical tasks until the ego camera-to-arm transform is independently validated: its calibration record has threshold_passed=false, physical_validation_passed=false, and no accepted installed transform.",
+    "last_hardware_gate": {
+      "ready": true,
+      "commands_sent": false,
+      "recovery": "right arm measured-joint hold; max joint change 0.03 degrees",
+      "both_arms_stationary": true
+    },
+    "last_camera_gate": {
+      "ready": true,
+      "commands_sent": false,
+      "views": 3,
+      "capture_rounds": 3,
+      "depth_source": "OpenETA camera service API",
+      "valid_depth_pixels_min": 619088
+    },
+    "last_provider_preflight": {
+      "ready": true,
+      "provider": "codex_app_server",
+      "model": "gpt-6-astra"
+    }
+  },
+  "native_runtime": {
+    "entrypoint": "eta0_run.py --backend piper",
+    "repository": "/home/fnlp/OpenETA-piper",
+    "hardware_source": "/home/fnlp/sxli/Stage2-piper-eta0-native",
+    "config": "configs/piper_robot01_native.json",
+    "executor_model": "eta0-system-fullmix-2500",
+    "upper_model": "deepseek-v4.1-flash-1017",
+    "max_turns": 80,
+    "max_tokens": 32768,
+    "review_every": 5,
+    "max_attempts": 1,
+    "launcher": "launch_native_robot.py --robot 01 --execute"
+  }
+}

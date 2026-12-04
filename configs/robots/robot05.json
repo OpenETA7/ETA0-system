@@ -1,0 +1,75 @@
+{
+  "robot_id": "05",
+  "ssh": {
+    "user": "fnlp",
+    "host": "robot05.e-forge.org",
+    "port": 22
+  },
+  "task": {
+    "name": "put_pen_in_top_drawer",
+    "instruction": "按顺序完成抽屉收纳：\n1. 左臂抓住第一层抽屉的圆形把手并拉开抽屉。\n2. 确认抽屉已打开后，右臂拿起桌面上的笔并放入抽屉内部。\n3. 用新观测确认笔在抽屉内后，左臂推把手关上抽屉。\n每步都根据实际画面确认结果，不要在笔未确认入屉时关闭抽屉。",
+    "ordered_stages": [
+      "left_pull_top_drawer_by_round_handle",
+      "right_put_table_pen_into_top_drawer",
+      "left_close_top_drawer"
+    ],
+    "task_file": "configs/robots/robot05.task.txt"
+  },
+  "runtime": {
+    "repository": "/home/fnlp/sxli/Stage2-k3-real-branch",
+    "robot_config": null,
+    "camera_devices": [
+      "http://127.0.0.1:8092/camera.mjpg",
+      "http://127.0.0.1:8093/camera.mjpg",
+      "http://127.0.0.1:8094/camera.mjpg"
+    ],
+    "robot_config_verified": false,
+    "task_configured": true,
+    "blocker": "Robot04 control/runtime code and Piper SDK environment are now installed. Live read-only preflight confirms can0 has one healthy Piper controller, but only one USB-CAN adapter/interface is present; can1 and a verified left/right arm mapping are absent. The assigned drawer task needs both arms, so no motion can start until the second arm bus and Robot05-specific calibrated robot/camera config are identified.",
+    "can_interfaces_observed": [
+      "can0"
+    ],
+    "sdk_available": {
+      "system_python": false,
+      "runtime_venv": true,
+      "piper_sdk": "0.6.2"
+    },
+    "hardware_preflight_ready": false,
+    "controller_runtime_repository": "/home/fnlp/sxli/OpenETA-piper-native-20261202",
+    "single_arm_preflight_ready": true,
+    "last_readonly_preflight": {
+      "can0": {
+        "ready": true,
+        "enabled": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "arm_status": 0,
+        "motion_status": 0,
+        "ctrl_mode": 2,
+        "err_code": 0
+      },
+      "can_interfaces": [
+        "can0"
+      ],
+      "usb_can_adapters": 1
+    }
+  },
+  "native_runtime": {
+    "entrypoint": "eta0_run.py --backend piper",
+    "repository": "/home/fnlp/OpenETA-piper",
+    "hardware_source": "/home/fnlp/sxli/Stage2-piper-eta0-native",
+    "config": "configs/piper_robot05_native.json",
+    "executor_model": "eta0-system-fullmix-2500",
+    "upper_model": "deepseek-v4.1-flash-1017",
+    "max_turns": 80,
+    "max_tokens": 32768,
+    "review_every": 5,
+    "max_attempts": 1,
+    "launcher": "launch_native_robot.py --robot 05 --execute"
+  }
+}

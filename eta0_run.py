@@ -1,4 +1,4 @@
-"""Run the ETA0 hierarchy on the pinned LIBERO adapter, or run the executor alone."""
+"""Run ETA0 with a selected robot adapter; LIBERO is the default backend."""
 
 import argparse
 import http.client
@@ -201,7 +201,7 @@ class ChatEndpoint:
             if not isinstance(reply, dict) or not reply.get("model"):
                 raise InvalidPreparation("invalid_response")
             if reply["model"] not in self.allowed_models:
-                raise ValueError("upper endpoint returned a model outside the configured allowlist")
+                raise ValueError("model endpoint returned a model outside the configured allowlist")
         return reply
 
     def count(self, messages):
@@ -344,6 +344,15 @@ class ExecutorPolicy:
 
 
 def main():
+    # Backend selection changes the adapter/configuration, not run/run_request.
+    import sys
+    selector = argparse.ArgumentParser(add_help=False)
+    selector.add_argument('--backend', choices=('libero', 'piper'), default='libero')
+    backend, rest = selector.parse_known_args()
+    if backend.backend == 'piper':
+        from piper_run import main as piper_main
+        return piper_main(rest)
+    sys.argv[1:] = rest
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--boyue-config", type=Path, help="private Boyue JSON client configuration")
     p.add_argument("--suite", default="libero_10")
@@ -518,13 +527,12 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     if args.libero_source_root:
         use_libero_checkout(args.libero_source_root, args.output)
-    from rollout_libero_minimal import ACTION_PROMPT, LiberoAdapter
+    from rollout_libero_minimal import ACTION_PROMPT
+    from robot_adapters import create_adapter
 
-    adapter = LiberoAdapter(
-        args.task,
-        args.initial_index,
-        args.seed,
-        args.output / "simulation",
+    adapter = create_adapter(
+        "libero", task_id=args.task, initial_index=args.initial_index,
+        seed=args.seed, output=args.output / "simulation",
         visual_queries=True,
         suite_name=args.suite,
     )
@@ -787,4 +795,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

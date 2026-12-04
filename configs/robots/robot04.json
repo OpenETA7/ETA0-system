@@ -1,0 +1,28 @@
+{
+  "robot_id": "04",
+  "ssh": {
+    "user": "fnlp",
+    "host": "robot04.e-forge.org",
+    "port": 22
+  },
+  "task": {
+    "name": "place_teal_bone_and_purple_sweet_potato_in_plate",
+    "instruction": "左臂抓青绿色骨头玩具中段，右臂抓深紫色紫薯本体，将两者放入中央金属盘。右臂先放紫薯并撤回初始位姿，再左臂放骨头并撤回初始位姿；仅在新鲜图像确认两物都在盘内后结束。",
+    "ordered_stages": [
+      "observe_and_localize_both_targets",
+      "grasp_and_lift_both",
+      "right_place_sweet_potato_then_retreat",
+      "left_place_bone_then_retreat",
+      "verify_both_in_plate"
+    ]
+  },
+  "runtime": {
+    "repository": "/home/fnlp/sxli/OpenETA-piper-native-20261202",
+    "robot_config": "configs/piper_robot04.json",
+    "task_configured": true,
+    "robot_config_verified": true,
+    "last_run": "/home/fnlp/sxli/OpenETA-piper-native-20261202/outputs/bone-purple-concise-reason-20261203-204150",
+    "last_result": "model_finish; visual evidence strongly indicates both objects placed; independent success oracle unavailable",
+    "hardware_preflight_ready": null
+  }
+}

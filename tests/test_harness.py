@@ -120,3 +120,27 @@ def test_bad_generations_are_call_bounded(tmp_path):
     robot = Robot()
     result = invoke(tmp_path, robot, lambda messages: response(finish="length"), max_calls=2)
     assert result["reason"] == "call_budget" and robot.steps == 0
+
+
+@pytest.mark.parametrize("reasoning_key", ["reasoning", "reasoning_content"])
+def test_truncated_reply_is_logged_but_not_replayed(tmp_path, reasoning_key):
+    seen = []
+    bad = {"choices": [{"finish_reason": "length", "message": {
+        "content": "unfinished-json-marker", reasoning_key: "unfinished-thinking-marker",
+    }}]}
+    replies = iter([bad, bad, response()])
+
+    def policy(messages):
+        seen.append(copy.deepcopy(messages))
+        return next(replies)
+
+    result = invoke(tmp_path, Robot(), policy)
+    assert result["actions"] == 1 and result["rejections"] == 2
+    for history in seen[1:]:
+        encoded = json.dumps(history)
+        assert "unfinished-json-marker" not in encoded
+        assert "unfinished-thinking-marker" not in encoded
+        assert "incomplete generation" in encoded
+    events = (tmp_path / "run/events.jsonl").read_text()
+    assert "unfinished-thinking-marker" in events
+

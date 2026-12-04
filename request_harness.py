@@ -291,6 +291,9 @@ def prepare(
         text("Current wrist RGB"),
         image_url(observation.wrist_rgb, frame_dir / "wrist.jpg" if frame_dir else None),
     ]
+    for name, image in getattr(observation, "additional_rgb", {}).items():
+        views.extend([text("Current " + name + " RGB"),
+                      image_url(image, frame_dir / (name + ".jpg") if frame_dir else None)])
     candidate_ids = [r["id"] for r in candidates]
     skill_candidate_ids = [r["id"] for r in skill_candidates]
     while True:
@@ -301,6 +304,8 @@ def prepare(
             candidates=candidates,
             reference_frame=observation.robot.reference_frame,
         )
+        if getattr(observation, "planning_constraints", None):
+            payload["robot_planning_constraints"] = observation.planning_constraints
         if skill_candidates:
             payload["skill_cards"] = skill_candidates
         if previous:
@@ -529,8 +534,12 @@ def run_request(
         path = output / f"attempt-{number:02d}"
         # Start the executor clock at handoff. Serialization, demo I/O and human wait
         # are still included in request latency.
-        lower_budget = EpisodeBudget(wall_seconds, 0)
-        result = execute_attempt(path, lower_budget, obs, context, number)
+        lower_budget = EpisodeBudget(wall_seconds, max(0.0, upper_seconds - upper_s))
+        lower_budget.call_upper = call_upper
+        try:
+            result = execute_attempt(path, lower_budget, obs, context, number)
+        finally:
+            upper_s += lower_budget.upper_elapsed
         reason = result["reason"]
         attempts.append(result)
         previous = dict(

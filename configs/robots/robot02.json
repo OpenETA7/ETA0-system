@@ -1,0 +1,119 @@
+{
+  "robot_id": "02",
+  "ssh": {
+    "user": "fnlp",
+    "host": "robot02.e-forge.org",
+    "port": 22
+  },
+  "task": {
+    "name": "remove_and_replace_paper_tube",
+    "instruction": "按顺序完成纸筒转移：\n1. 左臂抓住当前套在柱子上的纸壳筒并将它取下。\n2. 观察确认左臂已取下纸筒后，右臂接取该纸筒。\n3. 右臂将纸筒对准并套回柱子，避免碰撞柱子。\n每次交接和放置后都用新观测确认实际状态。",
+    "ordered_stages": [
+      "left_remove_tube_from_post",
+      "right_take_tube",
+      "right_place_tube_back_on_post"
+    ],
+    "task_file": "configs/robots/robot02.task.txt"
+  },
+  "runtime": {
+    "repository": "/home/fnlp/sxli/Stage2-k3-real-branch",
+    "robot_config": null,
+    "camera_devices": {
+      "ego_rgb": "http://127.0.0.1:8094/frame.jpg",
+      "wrist_rgb": [
+        "http://127.0.0.1:8092/frame.jpg",
+        "http://127.0.0.1:8093/frame.jpg"
+      ]
+    },
+    "robot_config_verified": false,
+    "task_configured": true,
+    "blocker": "CAN startup service is installed and enabled. A bounded safe queue-clear/standby/enable recovery restored both can0=left and can1=right: all six motors enabled on each arm, fresh feedback, arm_status=0, motion_status=0, ctrl_mode=1, err_code=0. The assigned two-arm task still has no deployable Robot02-specific runtime config: archived camera mapping is explicitly unconfirmed, ego/wrist transforms fail or lack physical validation, and contact transforms are not physically validated. Do not infer camera/arm mappings or dispatch until a Robot02-specific config is verified.",
+    "calibration_config": "/home/fnlp/sxli/Stage2/real/calibration/config/robot02-automatic.json",
+    "calibration_status": {
+      "arm_mapping": "can0=left, can1=right (recorded mapping; live bus identity recovered)",
+      "hardware_identity_confirmed": false,
+      "right_wrist_mapping_confirmed": false,
+      "ego_serial": "CC1N16203P9",
+      "left_wrist_serial": "CC1N16202TB",
+      "right_wrist_serial": "CC1N16203VP"
+    },
+    "hardware_preflight_ready": true,
+    "last_readonly_preflight": {
+      "left": {
+        "can": "can0",
+        "ready": true,
+        "enabled": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "arm_status": 0,
+        "motion_status": 0,
+        "ctrl_mode": 1,
+        "err_code": 0
+      },
+      "right": {
+        "can": "can1",
+        "ready": true,
+        "enabled": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "arm_status": 0,
+        "motion_status": 0,
+        "ctrl_mode": 1,
+        "err_code": 0
+      }
+    },
+    "calibration_candidates": {
+      "archive": "/home/fnlp/sxli/archive/workspace-cleanup-20261203/Stage2-k3-real-branch.pre-git-sync-20261101/docs/calibration-results-20261027",
+      "right_ego": {
+        "validated": false,
+        "heldout_position_mm": 4.42,
+        "heldout_rotation_deg": 3.66,
+        "predicted_reprojection_rmse_px": 10.02,
+        "thresholds_passed": false
+      },
+      "left_ego": {
+        "validated": false,
+        "heldout_thresholds_passed": false
+      },
+      "right_wrist": {
+        "validated": false,
+        "reason": "board consistency max 5.185mm exceeds 5.0mm threshold"
+      },
+      "left_wrist": {
+        "validated": false,
+        "reason": "board consistency max 7.196mm exceeds 5.0mm threshold"
+      },
+      "right_contact": {
+        "physical_validation_passed": false,
+        "offline_rms_mm": 3.63
+      },
+      "left_contact": {
+        "physical_validation_passed": false,
+        "offline_rms_mm": 4.6
+      }
+    }
+  },
+  "native_runtime": {
+    "entrypoint": "eta0_run.py --backend piper",
+    "repository": "/home/fnlp/OpenETA-piper",
+    "hardware_source": "/home/fnlp/sxli/Stage2-piper-eta0-native",
+    "config": "configs/piper_robot02_native.json",
+    "executor_model": "eta0-system-fullmix-2500",
+    "upper_model": "deepseek-v4.1-flash-1017",
+    "max_turns": 80,
+    "max_tokens": 32768,
+    "review_every": 5,
+    "max_attempts": 1,
+    "launcher": "launch_native_robot.py --robot 02 --execute"
+  }
+}

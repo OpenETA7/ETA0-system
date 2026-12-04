@@ -29,7 +29,17 @@ class Observation:
     wrist_camera: CameraCalibration
     robot: RobotGeometry
     state: dict  # Measured orientation, gripper width, previous execution, etc.
-    query_views: dict = field(default_factory=dict)  # Optional synchronized QueryView per camera.
+    query_views: dict = field(default_factory=dict)
+    additional_rgb: dict = field(default_factory=dict)
+    policy_content: list = field(default_factory=list)
+    planning_constraints: dict = field(default_factory=dict)
+
+
+@dataclass
+class QueryResult:
+    """Backend-provided multimodal query receipt (zero physical execution)."""
+    content: list
+    feedback: dict
 
 
 class Benchmark(Protocol):
@@ -66,10 +76,14 @@ def parse_action(content):
     content = content.strip()
     if content.startswith("```") and content.endswith("```"):
         content = content.split("\n", 1)[1].rsplit("```", 1)[0]
+    if not content:
+        raise ValueError("empty action response")
     action = json.loads(content)
     if not isinstance(action, dict):
         raise ValueError("one JSON object required")
     return action
+
+
 
 
 def write_observation(observation, folder, instruction):
@@ -126,6 +140,9 @@ def run(
     should_stop=None,
     observation_writer=write_observation,
     query_backend=None,
+    prepare_messages=None,
+    periodic_review=None,
+    review_every=0,
 ):
     """Policy(messages) returns a complete chat-completions response.
 
@@ -146,6 +163,8 @@ def run(
         raise ValueError("compactor task must match the original instruction")
     if hierarchy is not None and hierarchy.calls:
         raise ValueError("create a fresh hierarchy per episode")
+    if periodic_review is not None and (type(review_every) is not int or review_every < 1):
+        raise ValueError('periodic review requires a positive turn interval')
     if wall_time_s is not None and wall_time_s <= 0:
         raise ValueError("wall_time_s must be positive")
     deadline = time.monotonic() + wall_time_s if wall_time_s is not None else float("inf")
@@ -181,8 +200,17 @@ def run(
     calls = actions = rejected = queries = completion_queries = local_queries = 0
     observation_messages = []
     observation = None
+    review_events = []
+    reviewed_calls = 0
+    review_calls = 0
+    correction_ids = []
 
     def event(kind, **data):
+        recorder = getattr(periodic_review, 'record_event', None)
+        if recorder:
+            recorder(dict(event=kind, time_unix=time.time(), **data))
+        if periodic_review is not None:
+            review_events.append(dict(event=kind, **data))
         with (out / "events.jsonl").open("a") as stream:
             stream.write(
                 json.dumps({"event": kind, "time_unix": time.time(), **data}, allow_nan=False)
@@ -199,13 +227,19 @@ def run(
             queries=queries,
             completion_queries=completion_queries,
         )
+        if hasattr(benchmark, "success_status"):
+            result["success_status"] = benchmark.success_status
         if hierarchy is not None:
             result["upper_calls"] = hierarchy.calls
+        if periodic_review is not None:
+            result['periodic_review_calls'] = review_calls
         if budget:
             result.update(budget.metrics())
         if detail:
             result["detail"] = detail
         (out / "RESULT.json").write_text(json.dumps(result, indent=2) + "\n")
+        if callable(getattr(periodic_review, 'finish', None)):
+            periodic_review.finish(result)
         return result
 
     try:
@@ -228,7 +262,8 @@ def run(
                 return finish("wall_time_budget")
             if should_stop is not None and should_stop():
                 return finish("user_stopped")
-            if calls >= max_calls or actions >= max_actions:
+            review_due = periodic_review is not None and calls - reviewed_calls >= review_every
+            if not review_due and (calls >= max_calls or actions >= max_actions):
                 return finish("call_budget" if calls >= max_calls else "action_budget")
             if observation is None:
                 local_queries = 0
@@ -265,6 +300,50 @@ def run(
                     if not actions:
                         event("completion_evidence", receipt=completion)
 
+            if review_due:
+                if getattr(periodic_review, 'refresh_observation', False):
+                    # Queries/rejections may reuse an old frame for minutes.
+                    # Corrected pixels must belong to a fresh, saved RGB-D frame.
+                    observation = benchmark.observe()
+                    folder = out / f'review-observation-{calls:04d}'
+                    folder.mkdir()
+                    context, obs_message = observation_writer(observation, folder, instruction)
+                    messages.append(obs_message)
+                    observation_messages.append([len(messages)-1])
+                    local_queries = 0
+                    event('supervision_observation', context=context, folder=folder.name)
+                # All outcomes of the preceding turns are now recorded. Review
+                # before generating or dispatching another lower-model action.
+                event('periodic_review_started', after_turn=calls)
+                verdict = periodic_review(calls, list(review_events), observation)
+                review_calls += 1
+                reviewed_calls = calls
+                event('periodic_review', after_turn=calls, verdict=verdict)
+                review_events.clear()
+                if verdict['decision'] == 'stop':
+                    return finish('supervisor_stop', verdict['feedback'])
+                if verdict.get('corrections'):
+                    if not callable(getattr(benchmark, 'apply_corrections', None)):
+                        raise RuntimeError('Adapter cannot apply supervisor corrections')
+                    event('correction_application_started', trace_id=verdict.get('trace_id'),
+                          corrections=verdict['corrections'])
+                    applied = benchmark.apply_corrections(verdict, observation)
+                    correction_ids = [verdict['trace_id']]
+                    artifact = folder/'applied-corrections.json'
+                    artifact.write_text(json.dumps(applied.content,ensure_ascii=False)+'\n')
+                    event('correction_applied', trace_id=verdict['trace_id'],
+                          receipt=applied.feedback, artifact=str(artifact.relative_to(out)))
+                    messages.append({'role':'user','content':applied.content})
+                    observation_messages[-1].append(len(messages)-1)
+                messages.append({'role':'user','content':[text({'upper_supervision':verdict,
+                    'after_turn':calls, 'required_correction_ids':correction_ids,
+                    'instruction':'Use applied corrected measurements and overlays directly. Do not reselect the old target. '
+                        'Every subsequent move/finish must include correction_ids exactly matching required_correction_ids '
+                        'when nonempty. This acknowledges receipt, not proof of correct execution.'})]})
+                if should_stop is not None and should_stop():
+                    return finish('user_stopped')
+            if calls >= max_calls or actions >= max_actions:
+                return finish('call_budget' if calls >= max_calls else 'action_budget')
             inference = messages
             if hierarchy is not None:
                 from hierarchy import ControlStop, Frame
@@ -297,6 +376,8 @@ def run(
                     *inference[:-1],
                     dict(latest, content=[*attempt_context, *latest["content"]]),
                 ]
+            if prepare_messages is not None:
+                inference = prepare_messages(inference)
             wire = (
                 context_compactor.prepare(inference)
                 if context_compactor is not None
@@ -309,20 +390,26 @@ def run(
             event("response", response=response)
             choice = response["choices"][0]
             message = choice["message"]
-            messages.append(
-                {
-                    "role": "assistant",
-                    **{
-                        key: message[key]
-                        for key in ("content", "reasoning", "reasoning_content")
-                        if key in message
-                    },
-                }
-            )
             try:
                 if choice["finish_reason"] != "stop":
                     raise ValueError("incomplete generation")
+                # Keep incomplete replies in the event log, never in policy history.
+                messages.append(
+                    {
+                        "role": "assistant",
+                        **{
+                            key: message[key]
+                            for key in ("content", "reasoning", "reasoning_content")
+                            if key in message
+                        },
+                    }
+                )
                 action = parse_action(message.get("content") or "")
+                if action.get('stage') in ('move','finish') and correction_ids:
+                    if action.pop('correction_ids', None) != correction_ids:
+                        raise ValueError('Missing acknowledgement of applied supervisor correction_ids')
+                    event('correction_acknowledged', trace_ids=correction_ids, action=action)
+                    correction_ids = []
                 if action.get("observation_id") != observation.robot.observation_id:
                     raise ValueError("stale or missing observation_id")
                 if action.get("stage") == "finish":
@@ -375,7 +462,11 @@ def run(
                 if action.get("stage") in query_stages:
                     if local_queries >= max_queries_per_observation:
                         raise ValueError("query budget for this observation exhausted")
-                    annotated, query_feedback = run_query(action, observation)
+                    query_result = run_query(action, observation)
+                    if isinstance(query_result, QueryResult):
+                        query_feedback = query_result.feedback
+                    else:
+                        annotated, query_feedback = query_result
                 else:
                     benchmark.validate_action(action, observation)
             except (ValueError, TypeError, KeyError) as error:
@@ -387,24 +478,17 @@ def run(
             if action.get("stage") in query_stages:
                 queries += 1
                 local_queries += 1
-                query_path = folder / f"query-{local_queries:02d}.png"
-                annotated.save(query_path)
-                event(
-                    "visual_query",
-                    request=action,
-                    feedback=query_feedback,
-                    image=str(query_path.relative_to(out)),
-                    executed_ticks=0,
-                )
-                messages.append(
-                    {
-                        "role": "user",
-                        "content": [
-                            text(query_feedback),
-                            image_part(query_path),
-                        ],
-                    }
-                )
+                if isinstance(query_result, QueryResult):
+                    query_path = folder / f"query-{local_queries:02d}.json"
+                    query_path.write_text(json.dumps(query_result.content) + "\n")
+                    content = query_result.content
+                else:
+                    query_path = folder / f"query-{local_queries:02d}.png"
+                    annotated.save(query_path)
+                    content = [text(query_feedback), image_part(query_path)]
+                event("visual_query", request=action, feedback=query_feedback,
+                      image=str(query_path.relative_to(out)), executed_ticks=0)
+                messages.append({"role":"user", "content":content})
                 # Associate all query images with the same observation for eviction.
                 observation_messages[-1].append(len(messages) - 1)
                 continue

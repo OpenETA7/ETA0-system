@@ -62,11 +62,12 @@ def test_compact_recovers_one_observation_without_old_cot_and_keeps_audit(tmp_pa
         context_compactor=compact,
     )
     assert result["success"] and result["actions"] == 1
-    assert compact.compactions == 1
-    assert "OLD_COT_" in json.dumps(summaries[0])
+    # Truncated reasoning never enters history, so it cannot force compaction.
+    assert compact.compactions == 0
+    assert summaries == []
     assert "OLD_COT_" not in json.dumps(seen[1])
     assert "OLD_COT_" in (tmp_path / "run/events.jsonl").read_text()
-    assert events[-1]["retained_assistant_reasoning_chars"] == 0
+    assert not any(e.get('retained_assistant_reasoning_chars', 0) for e in events)
 
 
 def test_finish_feedback_does_not_stop_or_execute_physics(tmp_path):

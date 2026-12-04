@@ -1,0 +1,104 @@
+{
+  "robot_id": "03",
+  "ssh": {
+    "user": "ef",
+    "host": "robot03.e-forge.org",
+    "port": 22
+  },
+  "task": {
+    "name": "hanoi_three_discs",
+    "instruction": "按颜色和手臂分工完成圆盘放置：\n1. 左臂拿起桌面上的蓝色圆盘并套到左侧柱子上。\n2. 左臂拿起桌面上的红色圆盘并套到左侧柱子上。\n3. 右臂拿起绿色圆盘并套到中间柱子上。\n每次抓取、抬升和套放后都重新观察，确认圆盘实际移动且柱子未被碰倒；不得仅凭夹爪闭合或目标到位认定成功。",
+    "ordered_stages": [
+      "left_place_blue_disc_on_left_post",
+      "left_place_red_disc_on_left_post",
+      "right_place_green_disc_on_middle_post"
+    ],
+    "task_file": "configs/robots/robot03.task.txt"
+  },
+  "runtime": {
+    "repository": "/home/ef/sxli/Stage2-k3-real-branch",
+    "robot_config": "real/config/piper_k3_robot03_dual.json",
+    "camera_configured": [
+      "ego_rgb",
+      "ego_rgb_left",
+      "left_wrist_rgb",
+      "right_wrist_rgb"
+    ],
+    "camera_devices": [
+      "http://127.0.0.1:8090/frame.jpg",
+      "http://127.0.0.1:8094/frame.jpg",
+      "http://127.0.0.1:8094/frame.jpg",
+      "http://127.0.0.1:8093/frame.jpg"
+    ],
+    "robot_config_verified": false,
+    "task_configured": true,
+    "hardware_preflight_ready": true,
+    "last_readonly_preflight": {
+      "left": {
+        "can": "can0",
+        "ready": true,
+        "enabled": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "arm_status": 0,
+        "motion_status": 0,
+        "ctrl_mode": 1,
+        "err_code": 0
+      },
+      "right": {
+        "can": "can1",
+        "ready": true,
+        "enabled": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ],
+        "arm_status": 0,
+        "motion_status": 0,
+        "ctrl_mode": 0,
+        "err_code": 0
+      }
+    },
+    "blocker": "Dual-arm hardware and all four RGB-D views pass preflight. Do not dispatch tasks yet: gpt-6-astra app-server preflight timed out twice without fallback, and both ego transforms are training-fit-only with physical_validation_passed=false and independent_validation_passed=false.",
+    "last_hardware_gate": {
+      "ready": true,
+      "commands_sent": false,
+      "both_arms_stationary": true
+    },
+    "last_camera_gate": {
+      "ready": true,
+      "commands_sent": false,
+      "views": 4,
+      "capture_rounds": 3,
+      "depth_source": "OpenETA camera service API",
+      "valid_depth_pixels_min": 668988
+    },
+    "last_provider_preflight": {
+      "ready": false,
+      "provider": "codex_app_server",
+      "model": "gpt-6-astra",
+      "error": "turn budget exhausted twice; no fallback started"
+    }
+  },
+  "native_runtime": {
+    "entrypoint": "eta0_run.py --backend piper",
+    "repository": "/home/ef/OpenETA-piper",
+    "hardware_source": "/home/ef/sxli/Stage2-piper-eta0-native",
+    "config": "configs/piper_robot03_native.json",
+    "executor_model": "eta0-system-fullmix-2500",
+    "upper_model": "deepseek-v4.1-flash-1017",
+    "max_turns": 80,
+    "max_tokens": 32768,
+    "review_every": 5,
+    "max_attempts": 1,
+    "launcher": "launch_native_robot.py --robot 03 --execute"
+  }
+}
