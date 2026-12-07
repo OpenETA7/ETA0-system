@@ -48,7 +48,10 @@ class LowerETA0Client:
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.api_key = (
-            api_key or os.environ.get("LOWER_API_KEY", "") or os.environ.get("OPENAI_API_KEY", "")
+            api_key
+            or os.environ.get("LOWER_API_KEY", "")
+            or os.environ.get("INF_API_KEY", "")
+            or os.environ.get("OPENAI_API_KEY", "")
         )
         self.reasoning_effort = reasoning_effort
         self.temperature = temperature

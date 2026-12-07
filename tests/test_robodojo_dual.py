@@ -800,17 +800,22 @@ def test_lower_client_enforces_reasoning_effort_low_and_strips_reasoning(monkeyp
 
     def fake_post(*, base_url, api_key, payload, timeout_s):
         captured["base_url"] = base_url
+        captured["api_key"] = api_key
         captured["payload"] = payload
         return {"choices": [{"finish_reason": "stop", "message": {"content": "<action/>"}}]}
 
     monkeypatch.setattr("robodojo_dual.clients._post_chat_completions", fake_post)
-    client = LowerETA0Client(base_url="http://127.0.0.1:8000/v1", model="ETA0-preview-27B-1204")
+    monkeypatch.delenv("LOWER_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("INF_API_KEY", "test-inspire-token")
+    client = LowerETA0Client(base_url="http://127.0.0.1:8000/v1", model="eta0-27b")
     client(
         [
             {"role": "system", "content": "sys"},
             {"role": "assistant", "content": "<action/>", "reasoning_content": "secret chain"},
         ]
     )
+    assert captured["api_key"] == "test-inspire-token"
     assert captured["payload"]["chat_template_kwargs"] == {"reasoning_effort": "low"}
     assert "reasoning_content" not in captured["payload"]["messages"][1]
 
