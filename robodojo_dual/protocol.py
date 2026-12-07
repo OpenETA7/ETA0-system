@@ -35,7 +35,7 @@ _ACTION_RE = re.compile(r"<action\b[^>]*>.*?</action>", re.S)
 _TOOL_CALL_RE = re.compile(r"<tool_call>\s*(.*?)\s*</tool_call>", re.S)
 _FUNC_RE = re.compile(r"<function\s*=\s*([A-Za-z0-9_.-]+)\s*>(.*?)</function>", re.S)
 _PARAM_RE = re.compile(
-    r"<parameter\s*=\s*([A-Za-z0-9_.-]+)\s*>(.*?)</parameter>",
+    r"<parameter\s*=\s*([A-Za-z0-9_.-]+)\s*>(.*?)(?:</parameter\s*>|</\1\s*>|(?=<parameter\s*=|\Z))",
     re.S,
 )
 _GRIPPER_VALUES = frozenset({"open", "close", "hold"})
@@ -589,6 +589,8 @@ def parse_upper_xml_tool_call(
         if key in params:
             raise ValueError(f"duplicate XML parameter <parameter={key}>")
         params[key] = pval.strip()
+    if not params:
+        raise ValueError(f"no <parameter=...> entries parsed inside <function={func_name}>")
     return func_name, params
 
 

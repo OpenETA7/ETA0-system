@@ -31,7 +31,7 @@ from robodojo_dual.config import (
     canonical_task_name,
 )
 from robodojo_dual.detectors import EpisodeBudget, MilestoneTrigger, StallSignal
-from robodojo_dual.primitives import encode_pil_png
+from robodojo_dual.primitives import encode_pil_jpeg
 from robodojo_dual.protocol import (
     parse_bool_str,
     parse_optional_int_vec,
@@ -412,9 +412,9 @@ class UpperSupervisor:
                     "Initial External RGB (use pixel coordinates [u, v] in this image for anchors):"
                 ),
             },
-            encode_pil_png(external_rgb),
+            encode_pil_jpeg(external_rgb),
             {"type": "text", "text": "Initial Wrist RGB with TCP overlay:"},
-            encode_pil_png(wrist_overlay_rgb),
+            encode_pil_jpeg(wrist_overlay_rgb),
             {"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)},
         ]
 
@@ -490,9 +490,9 @@ class UpperSupervisor:
         }
         user_parts = [
             {"type": "text", "text": "Latest External RGB:"},
-            encode_pil_png(external_rgb),
+            encode_pil_jpeg(external_rgb),
             {"type": "text", "text": "Latest Wrist RGB with measured TCP overlay:"},
-            encode_pil_png(wrist_overlay_rgb),
+            encode_pil_jpeg(wrist_overlay_rgb),
             {"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)},
         ]
 
@@ -564,9 +564,9 @@ class UpperSupervisor:
         }
         user_parts = [
             {"type": "text", "text": "Latest External RGB:"},
-            encode_pil_png(external_rgb),
+            encode_pil_jpeg(external_rgb),
             {"type": "text", "text": "Latest Wrist RGB with measured TCP overlay:"},
-            encode_pil_png(wrist_overlay_rgb),
+            encode_pil_jpeg(wrist_overlay_rgb),
             {"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)},
         ]
 

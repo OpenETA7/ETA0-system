@@ -1414,3 +1414,60 @@ def test_milestone_detector_triggers_on_move_to_steps_without_gripper_control():
     assert extract_gripper_commands(cont_act, clean_move_fb) == [("right", "close")]
 
 
+def test_upper_xml_parser_accepts_named_and_mixed_closing_tags():
+    raw = (
+        "<tool_call>\n<function=diagnose_recovery>\n"
+        "<parameter=diagnosis>Right TCP plateaued at z=794.7 mm.</diagnosis>\n"
+        "<parameter=recovery_strategy>Execute +50 mm safe_retreat.</recovery_strategy>\n"
+        "<parameter=override_action>safe_retreat</parameter>\n"
+        "<parameter=assigned_arm>right</assigned_arm>\n"
+        "<parameter=anchor_bbox_xyxy>[185, 243, 460, 320]</anchor_bbox_xyxy>\n"
+        "<parameter=reset_lower_context>true</reset_lower_context>\n"
+        "</function>\n</tool_call>"
+    )
+    fn, params = parse_upper_xml_tool_call(raw, allowed_functions={"diagnose_recovery"})
+    assert fn == "diagnose_recovery"
+    assert params["diagnosis"] == "Right TCP plateaued at z=794.7 mm."
+    assert params["recovery_strategy"] == "Execute +50 mm safe_retreat."
+    assert params["override_action"] == "safe_retreat"
+    assert params["assigned_arm"] == "right"
+    assert params["anchor_bbox_xyxy"] == "[185, 243, 460, 320]"
+    assert params["reset_lower_context"] == "true"
+
+    with pytest.raises(ValueError, match="no <parameter="):
+        parse_upper_xml_tool_call(
+            "<tool_call><function=diagnose_recovery></function></tool_call>",
+            allowed_functions={"diagnose_recovery"},
+        )
+
+
+def test_bbox_query_filters_foreground_arm_occlusion_and_jpeg_encoder():
+    from robodojo_dual.primitives import encode_pil_jpeg
+
+    env = MockRoboDojoEnv(task="general_pickup")
+    obs = env.observe()
+    tu, tv = env.target_external_pixel()
+
+    view = obs.query_views["external"]
+    x0, y0, x1, y1 = tu - 12, tv - 10, tu + 12, tv + 10
+    view.depth[y0 : y0 + 5, x0:x1] -= 0.16
+
+    bres, _ = bbox_query(
+        {
+            "stage": "bbox",
+            "observation_id": obs.robot.observation_id,
+            "camera": "external",
+            "bbox_xyxy_px": [x0, y0, x1, y1],
+        },
+        obs,
+    )
+    assert bres["geometry_available"] is True
+    assert bres["recommended_grasp_z_mm"] <= 810.0
+    assert bres["recommended_pregrasp_xyz_mm"][2] <= 915.0
+
+    jpg = encode_pil_jpeg(obs.external_rgb)
+    assert jpg["type"] == "image_url"
+    assert jpg["image_url"]["url"].startswith("data:image/jpeg;base64,")
+
+
+

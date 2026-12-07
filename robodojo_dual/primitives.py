@@ -55,6 +55,17 @@ def encode_pil_png(image: Image.Image) -> dict[str, Any]:
     }
 
 
+def encode_pil_jpeg(image: Image.Image, *, quality: int = 88) -> dict[str, Any]:
+    stream = BytesIO()
+    image.convert("RGB").save(stream, format="JPEG", quality=quality)
+    return {
+        "type": "image_url",
+        "image_url": {
+            "url": "data:image/jpeg;base64," + base64.b64encode(stream.getvalue()).decode("ascii")
+        },
+    }
+
+
 def _rotation_matrix_to_rotvec_deg(rot: np.ndarray) -> list[float]:
     """Convert a 3x3 rotation matrix to a world axis-angle vector in degrees."""
     r = np.asarray(rot, dtype=float)
@@ -197,6 +208,14 @@ def bbox_query(action: dict[str, Any], obs: Any) -> tuple[dict[str, Any], dict[s
     if valid_count > 0:
         ys, xs = np.nonzero(valid_mask)
         pts_world = _project_pixels_to_world_m(cal, xs + x0, ys + y0, depth_crop[ys, xs])
+        # Filter out foreground robot-arm occlusion pixels (start arms sit at z ~ 0.90-0.96 m).
+        z_raw = pts_world[:, 2]
+        q10_z, q50_z = float(np.quantile(z_raw, 0.10)), float(np.quantile(z_raw, 0.50))
+        if q10_z < 0.85:
+            z_cap = min(0.89, max(q10_z + 0.12, q50_z + 0.06))
+            obj_mask = z_raw <= z_cap
+            if int(obj_mask.sum()) >= max(10, int(0.15 * len(z_raw))):
+                pts_world = pts_world[obj_mask]
         q10, q50, q90 = np.quantile(pts_world, [0.1, 0.5, 0.9], axis=0)
         q10_mm = [round(float(v) * 1000.0, 1) for v in q10]
         q50_mm = [round(float(v) * 1000.0, 1) for v in q50]
@@ -207,6 +226,7 @@ def bbox_query(action: dict[str, Any], obs: Any) -> tuple[dict[str, Any], dict[s
             rec_grasp_z = round(q90_mm[2] + 10.0, 1)
         else:
             rec_grasp_z = round(max(q10_mm[2] + 12.0, q90_mm[2] - min(18.0, 0.45 * height_mm)), 1)
+        pregrasp_z = round(min(915.0, q90_mm[2] + 50.0), 1)
         result["world_xyz_quantiles_mm"] = {"q10": q10_mm, "q50": q50_mm, "q90": q90_mm}
         result["world_xyz_quantiles_m"] = {
             "q10": [round(float(v), 4) for v in q10],
@@ -214,7 +234,7 @@ def bbox_query(action: dict[str, Any], obs: Any) -> tuple[dict[str, Any], dict[s
             "q90": [round(float(v), 4) for v in q90],
         }
         result["estimated_object_height_mm"] = height_mm
-        result["recommended_pregrasp_xyz_mm"] = [q50_mm[0], q50_mm[1], round(q90_mm[2] + 50.0, 1)]
+        result["recommended_pregrasp_xyz_mm"] = [q50_mm[0], q50_mm[1], pregrasp_z]
         result["recommended_grasp_z_mm"] = rec_grasp_z
         result["geometry_available"] = True
     else:
