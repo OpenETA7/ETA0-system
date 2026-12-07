@@ -122,6 +122,7 @@ DETAILED_INSTRUCTIONS: dict[str, str] = {
 
 _VALID_MODES = frozenset({"single", "plan_and_ground", "event_dual"})
 _VALID_RECOVERY_POLICIES = frozenset({"hint_only", "hint_and_reset"})
+_VALID_CONTEXT_LAYOUTS = frozenset({"stage_compact", "prefix_stable", "legacy_batch_evict"})
 
 
 def canonical_task_name(episode_id: str) -> str:
@@ -150,7 +151,10 @@ class DualSystemConfig:
     lower_reasoning_effort: str = "low"  # Critical: avoids 200-412s xhigh thinking loops
     lower_temperature: float = 0.6
     lower_max_tokens: int = 10240
-    keep_observations: int = 6
+    keep_observations: int = 6  # Used only when context_layout == "legacy_batch_evict"
+    context_layout: str = "stage_compact"  # stage_compact | prefix_stable | legacy_batch_evict
+    stage_stride: int = 6  # CPAL 2027 bounded-context Pareto knee (min TTFT, 80%+ KV hit)
+    include_init_image: bool = True  # Pin Turn-0 external RGB into Block 1 (e.g. cover_blocks)
 
     # Upper supervisor (frontier VLM) settings
     upper_temperature: float = 0.2
@@ -198,7 +202,12 @@ class DualSystemConfig:
                 f"Unsupported recovery_policy {self.recovery_policy!r}; "
                 f"expected one of {sorted(_VALID_RECOVERY_POLICIES)}"
             )
-        for name in ("max_lower_calls", "max_actions", "keep_observations"):
+        if self.context_layout not in _VALID_CONTEXT_LAYOUTS:
+            raise ValueError(
+                f"Unsupported context_layout {self.context_layout!r}; "
+                f"expected one of {sorted(_VALID_CONTEXT_LAYOUTS)}"
+            )
+        for name in ("max_lower_calls", "max_actions", "keep_observations", "stage_stride"):
             if getattr(self, name) <= 0:
                 raise ValueError(f"{name} must be > 0")
         if self.max_upper_calls < 0:

@@ -6,6 +6,7 @@ import argparse
 import json
 import math
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -382,9 +383,37 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Run calibrated MockRoboDojoEnv end-to-end smoke test.",
     )
+    parser.add_argument(
+        "--context-layout",
+        choices=["stage_compact", "prefix_stable", "legacy_batch_evict"],
+        default=None,
+        help="Override lower-executor context layout (default from config: stage_compact).",
+    )
+    parser.add_argument(
+        "--stage-stride",
+        type=int,
+        default=None,
+        help="Override physical observation stride K for stage_compact rollovers (default: 6).",
+    )
+    parser.add_argument(
+        "--include-init-image",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Pin initial external RGB frame into Episode-Static Block 1.",
+    )
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
+    overrides: dict[str, Any] = {}
+    if args.context_layout is not None:
+        overrides["context_layout"] = args.context_layout
+    if args.stage_stride is not None:
+        overrides["stage_stride"] = args.stage_stride
+    if args.include_init_image is not None:
+        overrides["include_init_image"] = args.include_init_image
+    if overrides:
+        cfg = replace(cfg, **overrides)
+        cfg.validate()
     out = (
         Path(args.output_dir)
         if args.output_dir

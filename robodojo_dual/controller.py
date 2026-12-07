@@ -27,6 +27,7 @@ from typing import Any
 import numpy as np
 
 from robodojo_dual.config import DualSystemConfig
+from robodojo_dual.context import RoboDojoFourBlockSerializer
 from robodojo_dual.detectors import (
     EpisodeBudget,
     MilestoneDetector,
@@ -77,6 +78,9 @@ class DualSystemResult:
     session_resets: int
     overrides_executed: dict[str, int]
     output_dir: str
+    context_layout: str = "stage_compact"
+    stage_stride: int | None = 6
+    stage_rollovers: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -93,6 +97,9 @@ class DualSystemResult:
             "session_resets": self.session_resets,
             "overrides_executed": self.overrides_executed,
             "output_dir": self.output_dir,
+            "context_layout": self.context_layout,
+            "stage_stride": self.stage_stride,
+            "stage_rollovers": self.stage_rollovers,
         }
 
 
@@ -153,6 +160,17 @@ class DualSystemRunner:
         ]
         self.observation_msg_indices: list[int] = []
         self.query_preview_index: int | None = None
+        self.serializer: RoboDojoFourBlockSerializer | None = (
+            RoboDojoFourBlockSerializer(
+                episode_id=episode_id,
+                instruction=instruction,
+                layout=config.context_layout,
+                stage_stride=config.stage_stride,
+                include_init_image=config.include_init_image,
+            )
+            if config.context_layout != "legacy_batch_evict"
+            else None
+        )
 
         self.start_poses: dict[str, np.ndarray] = {}
         self.plan: EpisodePlan | None = None
@@ -304,6 +322,8 @@ class DualSystemRunner:
         self.messages = [{"role": "system", "content": self.static_system_prompt}]
         self.observation_msg_indices = []
         self.query_preview_index = None
+        if self.serializer is not None:
+            self.serializer.reset_session()
         handoff = {
             "handoff_reason": reason,
             "original_goal": self.instruction,
@@ -355,19 +375,19 @@ class DualSystemRunner:
         self.messages.append({"role": "user", "content": parts})
         self.observation_msg_indices.append(len(self.messages) - 1)
 
-        # APC-aligned staged image eviction: evict in batches of 3 turns once overflow reaches
-        # keep_observations + 3, keeping the full multi-turn prefix byte-identical on 2/3 turns.
-        evict_batch = 3
-        overflow = len(self.observation_msg_indices) - self.config.keep_observations
-        if overflow >= evict_batch:
-            evict_upto = (overflow // evict_batch) * evict_batch
-            for idx in self.observation_msg_indices[:evict_upto]:
-                self.messages[idx]["content"] = [
-                    _text_part("[Older image omitted; text retained.]")
-                    if part.get("type") == "image_url"
-                    else part
-                    for part in self.messages[idx]["content"]
-                ]
+        if self.serializer is None:
+            # Legacy APC-aligned staged image eviction (kept for controlled A/B ablations).
+            evict_batch = 3
+            overflow = len(self.observation_msg_indices) - self.config.keep_observations
+            if overflow >= evict_batch:
+                evict_upto = (overflow // evict_batch) * evict_batch
+                for idx in self.observation_msg_indices[:evict_upto]:
+                    self.messages[idx]["content"] = [
+                        _text_part("[Older image omitted; text retained.]")
+                        if part.get("type") == "image_url"
+                        else part
+                        for part in self.messages[idx]["content"]
+                    ]
 
     def _execute_physical_action(
         self,
@@ -575,6 +595,11 @@ class DualSystemRunner:
             session_resets=self.session_resets,
             overrides_executed=dict(self.overrides_executed),
             output_dir=str(self.out),
+            context_layout=self.config.context_layout,
+            stage_stride=(
+                self.config.stage_stride if self.config.context_layout == "stage_compact" else None
+            ),
+            stage_rollovers=self.serializer.rollovers if self.serializer is not None else 0,
         )
         (self.out / "RESULT.json").write_text(
             json.dumps(res.to_dict(), indent=2) + "\n", encoding="utf-8"
@@ -629,8 +654,17 @@ class DualSystemRunner:
                 )
                 need_append_obs = False
 
-            # Call System-1 lower executor with immutable static prefix and stripped reasoning.
-            req_messages = _strip_reasoning_for_request(self.messages)
+            # Build System-1 lower request via volatility-ordered 4-block serializer (or legacy).
+            if self.serializer is not None:
+                req_messages, layout_meta = self.serializer.build_wire(
+                    self.messages,
+                    subgoal_ledger=self.plan.ledger_summary() if self.plan is not None else None,
+                    grounded_anchor=self.grounded_anchor,
+                )
+                if layout_meta["rolled_over"]:
+                    self._log_event("context_stage_rollover", **layout_meta)
+            else:
+                req_messages = _strip_reasoning_for_request(self.messages)
             t0 = time.monotonic()
             response = self.lower_policy(req_messages)
             self.budget.lower_wall_seconds += time.monotonic() - t0
@@ -689,7 +723,7 @@ class DualSystemRunner:
                     else:
                         q_res, q_img = bbox_query(raw_action, obs)
                     self.budget.query_calls += 1
-                    if self.query_preview_index is not None:
+                    if self.serializer is None and self.query_preview_index is not None:
                         self.messages[self.query_preview_index]["content"] = [
                             p
                             for p in self.messages[self.query_preview_index]["content"]

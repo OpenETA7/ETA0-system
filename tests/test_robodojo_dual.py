@@ -1105,3 +1105,231 @@ def test_cli_dry_run_smoke(tmp_path: Path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["success"] is True
     assert out["arm_name"] == "arm2_event_dual_hint"
+    assert out["context_layout"] == "stage_compact"
+    assert out["stage_stride"] == 6
+
+
+def test_cli_dry_run_context_layout_override(tmp_path: Path, capsys):
+    rc = cli_main(
+        [
+            "--dry-run",
+            "--context-layout",
+            "prefix_stable",
+            "--no-include-init-image",
+            "--output-dir",
+            str(tmp_path / "dry_ps"),
+        ]
+    )
+    assert rc == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["success"] is True
+    assert out["context_layout"] == "prefix_stable"
+    assert out["stage_stride"] is None
+    assert out["stage_rollovers"] == 0
+
+
+def test_robodojo_four_block_stage_compact_rollovers_and_reset():
+    from robodojo_dual.context import (
+        STAGE_SNAPSHOT_SCHEMA,
+        RoboDojoFourBlockSerializer,
+        canonical_messages_sha256,
+    )
+
+    def _obs_msg(step: int) -> dict[str, Any]:
+        oid = f"mock-obs-{step:04d}"
+        ctx = {
+            "task": "cover blocks and uncover red green blue",
+            "observation_id": oid,
+            "reference_frame": "world",
+            "tcp_summary_mm": {
+                "left": {"xyz_mm": [-200.0, -50.0, 920.0], "pitch_from_top_down_deg": 5.0},
+                "right": {
+                    "xyz_mm": [100.0 + step * 5, -40.0, 900.0],
+                    "pitch_from_top_down_deg": 4.2,
+                },
+            },
+        }
+        return {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "External RGB"},
+                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,EXT_{step}"}},
+                {"type": "text", "text": "Wrist RGB with measured TCP overlay"},
+                {"type": "image_url", "image_url": {"url": f"data:image/png;base64,WRS_{step}"}},
+                {"type": "text", "text": json.dumps(ctx)},
+            ],
+        }
+
+    ser = RoboDojoFourBlockSerializer(
+        episode_id="cover_blocks--run1",
+        instruction="cover blocks and uncover red green blue",
+        layout="stage_compact",
+        stage_stride=6,
+        include_init_image=True,
+    )
+    messages: list[dict[str, Any]] = [{"role": "system", "content": "STATIC ROBODOJO SYSTEM"}]
+    stage_wires: dict[int, list[list[dict[str, Any]]]] = {}
+    block1_hashes: set[str] = set()
+    rollover_steps: list[int] = []
+    ledger = [{"id": "sg1", "status": "completed"}, {"id": "sg2", "status": "active"}]
+    anchor = {"point_world_mm": [120.0, -40.0, 780.0], "recommended_grasp_z_mm": 795.0}
+
+    for step in range(14):
+        oid = f"mock-obs-{step:04d}"
+        messages.append(_obs_msg(step))
+        wire, meta = ser.build_wire(messages, subgoal_ledger=ledger, grounded_anchor=anchor)
+        block1_hashes.add(meta["block1_sha256"])
+        if meta["rolled_over"]:
+            rollover_steps.append(step)
+        st = meta["stage_index"]
+        assert st == step // 6
+        stage_wires.setdefault(st, [])
+        if stage_wires[st]:
+            prev = stage_wires[st][-1]
+            assert wire[: len(prev)] == prev
+        stage_wires[st].append(wire)
+
+        if step == 2:
+            # Visual query preview stays append-only within stage and folds into Stage 1 snapshot.
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": (
+                        f"<action><stage>mark_point</stage><observation_id>{oid}</observation_id>"
+                        "<camera>external</camera><point_xy_px>320 240</point_xy_px></action>"
+                    ),
+                    "reasoning_content": "should be stripped on wire",
+                }
+            )
+            messages.append(
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": json.dumps(
+                                {
+                                    "stage": "mark_point",
+                                    "camera": "external",
+                                    "geometry_valid": True,
+                                    "surface_point_reference_mm": [121.4, -39.8, 781.2],
+                                    "optical_depth_mm": 818.8,
+                                    "point_xy_px": [320, 240],
+                                }
+                            ),
+                        },
+                        {"type": "image_url", "image_url": {"url": "data:image/png;base64,Q2"}},
+                    ],
+                }
+            )
+            wire_q, meta_q = ser.build_wire(messages, subgoal_ledger=ledger, grounded_anchor=anchor)
+            assert wire_q[: len(wire)] == wire
+            assert not meta_q["rolled_over"]
+            assert all("reasoning_content" not in m for m in wire_q)
+            stage_wires[st].append(wire_q)
+
+        if step == 4:
+            messages.append({"role": "assistant", "content": "<action>bad</action>"})
+            messages.append(
+                {"role": "user", "content": [{"type": "text", "text": "Rejected: bad"}]}
+            )
+
+        messages.append(
+            {
+                "role": "assistant",
+                "content": (
+                    f"<action><stage>move_to</stage><observation_id>{oid}</observation_id>"
+                    "<role>right</role><delta_position_mm>5 0 0</delta_position_mm>"
+                    "<delta_rotation_vector_deg>0 0 0</delta_rotation_vector_deg>"
+                    "<gripper_command>hold</gripper_command></action>"
+                ),
+            }
+        )
+        messages.append(
+            {
+                "role": "user",
+                "content": [{"type": "text", "text": json.dumps({"executed_ticks": 10})}],
+            }
+        )
+
+    assert rollover_steps == [6, 12]
+    assert len(block1_hashes) == 1
+    # Block 1 (system + pinned Turn-0 EXT_0 image) survives all rollovers bit-identically.
+    assert stage_wires[0][0][:2] == stage_wires[1][0][:2] == stage_wires[2][0][:2]
+
+    snap_raw = stage_wires[1][0][2]["content"][0]["text"]
+    snap = json.loads(snap_raw.split("<stage_snapshot>", 1)[1].split("</stage_snapshot>", 1)[0])
+    assert snap["schema_version"] == STAGE_SNAPSHOT_SCHEMA
+    assert snap["compacted_observations"] == 6
+    assert snap["observation_range"] == ["mock-obs-0000", "mock-obs-0005"]
+    assert snap["subgoal_ledger"] == ledger
+    assert snap["grounded_anchor"] == anchor
+    assert snap["confirmed_landmarks"][0]["xyz_mm"] == [121.4, -39.8, 781.2]
+    assert snap["totals"] == {"actions": 6, "queries": 1, "rejections": 1}
+
+    # System-2 clean-session reset MUST still preserve the exact same Block 1 (including EXT_0)!
+    ser.reset_session()
+    reset_messages = [{"role": "system", "content": "STATIC ROBODOJO SYSTEM"}, _obs_msg(14)]
+    reset_wire, reset_meta = ser.build_wire(reset_messages)
+    assert reset_meta["block1_sha256"] in block1_hashes
+    assert canonical_messages_sha256(reset_wire[:2]) == canonical_messages_sha256(
+        stage_wires[0][0][:2]
+    )
+
+
+def test_robodojo_runner_stage_compact_end_to_end_prefix_stability(tmp_path: Path):
+    """End-to-end DualSystemRunner test across 2 stage rollovers (K=4, 10 actions)."""
+    env = MockRoboDojoEnv(task="general_pickup")
+    seen_wires: list[list[dict[str, Any]]] = []
+
+    def lower(messages: list[dict[str, Any]]) -> dict[str, Any]:
+        seen_wires.append(messages)
+        oid = env.observation_id
+        # Small safe lateral nudges so episode runs full 10 actions across 3 stages.
+        dx = 10.0 if len(seen_wires) % 2 else -10.0
+        xml = (
+            f"<action><stage>move_to</stage><observation_id>{oid}</observation_id>"
+            f"<role>right</role><delta_position_mm>{dx:.1f} 0 0</delta_position_mm>"
+            "<delta_rotation_vector_deg>0 0 0</delta_rotation_vector_deg>"
+            "<gripper_command>hold</gripper_command></action>"
+        )
+        return {"choices": [{"finish_reason": "stop", "message": {"content": xml}}]}
+
+    cfg = DualSystemConfig(
+        mode="single",
+        max_lower_calls=12,
+        max_actions=10,
+        context_layout="stage_compact",
+        stage_stride=4,
+        include_init_image=True,
+        heartbeat_interval_macros=0,
+    )
+    res = run_dual_episode(
+        benchmark=env,
+        lower_policy=lower,
+        upper_policy=None,
+        config=cfg,
+        episode_id="general_pickup--run7",
+        instruction="Pick up the green object.",
+        output_dir=tmp_path / "e2e_stage_c",
+    )
+    assert res.context_layout == "stage_compact"
+    assert res.stage_stride == 4
+    assert res.stage_rollovers == 2  # obs 4 (Stage 1) and obs 8 (Stage 2)
+    assert len(seen_wires) == 10
+
+    # Block 1 bit-identical across all 10 calls; within-stage turns strictly prefix-identical.
+    for w in seen_wires[1:]:
+        assert w[:2] == seen_wires[0][:2]
+    for s0, s1 in ((0, 4), (4, 8), (8, 10)):
+        for t in range(s0 + 1, s1):
+            assert seen_wires[t][: len(seen_wires[t - 1])] == seen_wires[t - 1]
+
+    events = [
+        json.loads(line)
+        for line in (tmp_path / "e2e_stage_c/events.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    rollover_events = [e for e in events if e["event"] == "context_stage_rollover"]
+    assert [e["stage_index"] for e in rollover_events] == [1, 2]
+    assert [e["compacted_observations"] for e in rollover_events] == [4, 8]
+

@@ -8,6 +8,11 @@ from robodojo_dual.config import (
     DualSystemConfig,
     load_config,
 )
+from robodojo_dual.context import (
+    ROBODOJO_CONTEXT_LAYOUTS,
+    RoboDojoFourBlockSerializer,
+    build_robodojo_stage_snapshot,
+)
 from robodojo_dual.controller import DualSystemResult, DualSystemRunner, run_dual_episode
 from robodojo_dual.detectors import EpisodeBudget, MilestoneDetector, StallDetector
 from robodojo_dual.primitives import (
@@ -37,11 +42,14 @@ __all__ = [
     "EpisodeBudget",
     "MilestoneDetector",
     "RETURN_TO_ORIGIN_TASKS",
+    "ROBODOJO_CONTEXT_LAYOUTS",
     "RoboDojoBenchmark",
+    "RoboDojoFourBlockSerializer",
     "RoboDojoObservation",
     "SINGLE_ARM_TASKS",
     "StallDetector",
     "bbox_query",
+    "build_robodojo_stage_snapshot",
     "compile_move_toward_pixel",
     "compile_move_toward_start",
     "compile_safe_retreat",
