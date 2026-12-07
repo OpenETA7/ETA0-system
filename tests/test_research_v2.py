@@ -792,3 +792,119 @@ def test_experience_v2_gripper_transitions_and_honesty_checks(tmp_path):
     )
     with pytest.raises(ValueError, match="failure_sources"):
         DistilledExperienceLibrary(bad_path)
+
+
+def test_pose_only_stall_detector_when_completion_hidden():
+    """When progress_access='hidden' (completion=None), pose-only stall detection must fire."""
+    from executor_led import StallDetector
+
+    def _state(x: float, y: float = 0.0, z: float = 200.0, width: float = 80.0):
+        return {
+            "eef_pose_base": {
+                "position_mm": [x, y, z],
+                "rotation_vector_deg": [0.0, 0.0, 0.0],
+            },
+            "gripper_open_width_mm": width,
+        }
+
+    ok_fb = {"termination": "path_complete", "executed_ticks": 10}
+
+    # 1. Healthy moving trajectory -> 0 false positives under allow_pose_only_stall=True.
+    healthy = StallDetector(plateau=4, allow_pose_only_stall=True, stagnation_window=6)
+    for step in range(20):
+        assert healthy.observe("execution", ok_fb, None, _state(step * 25.0)) is None
+
+    # 2. Spatial stagnation (6 moves inside <=15mm & <=4mm gripper) -> fires once, then resets.
+    stag = StallDetector(plateau=4, allow_pose_only_stall=True, stagnation_window=6)
+    for step in range(5):
+        assert stag.observe("execution", ok_fb, None, _state(100.0 + (step % 2) * 3.0)) is None
+    assert stag.observe("execution", ok_fb, None, _state(102.0)) == "spatial_stagnation"
+    # Cooldown: next step must NOT immediately re-fire.
+    assert stag.observe("execution", ok_fb, None, _state(102.0)) is None
+
+    # 3. Pose revisit loop (oscillating >15mm so stagnation doesn't fire, returning to same pose).
+    loop = StallDetector(plateau=3, allow_pose_only_stall=True, stagnation_window=6)
+    cycle = [0.0, 60.0, 120.0]
+    triggers = []
+    for step in range(10):
+        res = loop.observe("execution", ok_fb, None, _state(cycle[step % 3]))
+        if res is not None:
+            triggers.append((step, res))
+    assert any(reason == "pose_revisit_loop" for _, reason in triggers)
+
+    # 4. Legacy default (allow_pose_only_stall=False) remains silent when completion is None.
+    legacy = StallDetector(plateau=4, allow_pose_only_stall=False)
+    for _ in range(12):
+        assert legacy.observe("execution", ok_fb, None, _state(100.0)) is None
+
+
+@pytest.mark.parametrize("rescue_mode", ["hint_only", "hint_and_reset"])
+def test_xml_hidden_progress_spatial_stagnation_triggers_rescue(tmp_path, rescue_mode):
+    """End-to-end: xml_action + progress_access='hidden' triggers rescue on spatial stagnation."""
+    adapter = MockPhysicalAdapter(succeed_on_action=7, fail_execution_until=0)
+    upper_calls = []
+
+    def mock_upper(messages, *, deadline, max_tokens):
+        upper_calls.append(messages)
+        return _xml_reply(
+            "<tool_call>\n<function=rescue_handoff>\n"
+            "<parameter=diagnosis>\nArm is hovering near the bowl.\n</parameter>\n"
+            "<parameter=guidance>\nDescend vertically to grasp the bowl rim.\n</parameter>\n"
+            "<parameter=uncertainty>\nContact depth unverified from RGB.\n</parameter>\n"
+            "</function>\n</tool_call>"
+        )
+
+    def execute_session(
+        path, budget, rem_actions, rem_calls, obs, instruction, context, session_num, on_step
+    ):
+        def policy(messages):
+            obs_id = adapter.observe().robot.observation_id
+            return _chat_reply({"stage": "move_to", "observation_id": obs_id})
+
+        return run(
+            adapter,
+            policy,
+            instruction=instruction,
+            action_prompt="Test prompt",
+            output_dir=path,
+            max_calls=rem_calls,
+            max_actions=rem_actions,
+            initial_observation=obs,
+            attempt_context=context,
+            budget=budget,
+            progress_access="hidden",
+            on_step_boundary=on_step,
+        )
+
+    cfg = ResearchConfig(
+        arm_name=f"xml_hidden_{rescue_mode}",
+        routing_mode="always_direct",
+        executor_protocol="xml_action",
+        clarify=False,
+        rewrite=False,
+        rescue_mode=rescue_mode,
+        max_rescues=1,
+        stall_failures=3,
+        stall_plateau=8,
+        total_max_actions=10,
+        total_max_calls=30,
+        max_sessions=3 if rescue_mode == "hint_and_reset" else 1,
+    )
+    result = run_research_request(
+        adapter,
+        goal="pick up the black bowl next to the ramekin and place it on the plate",
+        output=tmp_path / f"hidden_{rescue_mode}",
+        execute_session=execute_session,
+        config=cfg,
+        chat=mock_upper,
+        progress_access="hidden",
+    )
+    assert result["success"] is True
+    assert result["rescues_used"] == 1
+    assert len(upper_calls) == 1
+    assert result["stall_triggers"][0]["stall_reason"] == "spatial_stagnation"
+    if rescue_mode == "hint_and_reset":
+        assert result["session_count"] == 2
+    else:
+        assert result["session_count"] == 1
+

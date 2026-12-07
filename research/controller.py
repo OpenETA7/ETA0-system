@@ -625,6 +625,7 @@ def run_research_request(
                     plateau=config.stall_plateau,
                     tracking_mm=config.stall_tracking_mm,
                     tracking_count=config.stall_tracking_count,
+                    allow_pose_only_stall=(progress_access != "default"),
                 )
                 if config.rescue_mode != "off"
                 else None
