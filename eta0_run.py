@@ -610,7 +610,11 @@ def main():
     try:
         native_goal = adapter.instruction
         semantic = None
-        if args.instruction_mode == "revised" or collect_progress or roles["planner"]:
+        if (
+            (args.instruction_mode == "revised" and pragmatics_case is None)
+            or collect_progress
+            or roles["planner"]
+        ):
             semantic = SemanticEpisode(
                 adapter, args.instruction_mode, collect_progress, args.libero_source_root
             )
