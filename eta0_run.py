@@ -106,6 +106,7 @@ class ChatEndpoint:
         strict_context=False,
         context_length=None,
         on_context_len=None,
+        stream=False,
     ):
         self.url = base_url.rstrip("/")
         self.model = model
@@ -117,6 +118,7 @@ class ChatEndpoint:
         self.strict_context = strict_context
         self.context_length = context_length
         self.on_context_len = on_context_len
+        self.stream = stream
         self.tokenize_supported = True
         self.chat_calls = 0
         self.chat_seconds = 0.0
@@ -141,7 +143,9 @@ class ChatEndpoint:
                 with opener.open(
                     request, timeout=min(remaining, 120 if self.retries else 600)
                 ) as r:
-                    return json.load(r)
+                    if not payload.get("stream"):
+                        return json.load(r)
+                    return self._consume_sse(r)
             except urllib.error.HTTPError as exc:
                 codes = http_error_codes(exc)
                 code = codes[0] if codes else "request_error"
@@ -188,13 +192,62 @@ class ChatEndpoint:
             )
             time.sleep(delay)
 
+    @staticmethod
+    def _consume_sse(response):
+        """Reassemble OpenAI SSE stream into a standard chat-completion dict."""
+        content_parts = []
+        reasoning_parts = []
+        finish_reason = None
+        model = None
+        reply_id = None
+        usage = None
+        for raw_line in response:
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line or not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            chunk = json.loads(data)
+            if chunk.get("id"):
+                reply_id = chunk["id"]
+            if chunk.get("model"):
+                model = chunk["model"]
+            if chunk.get("usage") is not None:
+                usage = chunk["usage"]
+            choices = chunk.get("choices") or []
+            if not choices:
+                continue
+            c0 = choices[0]
+            if c0.get("finish_reason") is not None:
+                finish_reason = c0["finish_reason"]
+            delta = c0.get("delta") or {}
+            if delta.get("content"):
+                content_parts.append(delta["content"])
+            rc = delta.get("reasoning_content") or delta.get("reasoning")
+            if rc:
+                reasoning_parts.append(rc)
+        msg = {"role": "assistant", "content": "".join(content_parts)}
+        if reasoning_parts:
+            msg["reasoning_content"] = "".join(reasoning_parts)
+        out = {
+            "id": reply_id,
+            "model": model,
+            "choices": [{"index": 0, "message": msg, "finish_reason": finish_reason or "stop"}],
+        }
+        if usage is not None:
+            out["usage"] = usage
+        return out
+
     def chat(self, messages, **options):
         self.chat_calls += 1
         start = time.monotonic()
+        payload = dict(model=self.model, messages=messages, **options)
+        if self.stream:
+            payload["stream"] = True
+            payload.setdefault("stream_options", {"include_usage": True})
         try:
-            reply = self.post(
-                self.url + "/chat/completions", dict(model=self.model, messages=messages, **options)
-            )
+            reply = self.post(self.url + "/chat/completions", payload)
         finally:
             self.chat_seconds += time.monotonic() - start
         if self.allowed_models:
@@ -338,17 +391,34 @@ class ExecutorPolicy:
             max_tokens=self.max_tokens,
         )
         if self.api_style != "openai":
-            ct_kwargs = {
-                "enable_thinking": not recovery,
-                "preserve_thinking": not recovery,
-            }
-            if self.reasoning_effort:
-                ct_kwargs["reasoning_effort"] = self.reasoning_effort
-            options.update(
-                top_k=20,
-                repetition_penalty=1.08,
-                chat_template_kwargs=ct_kwargs,
-            )
+            if self.action_format == "xml_action":
+                # Strip historical reasoning_content and pass reasoning_effort cleanly for 1204.
+                messages = [
+                    {k: v for k, v in m.items() if k not in ("reasoning_content", "reasoning")}
+                    if m.get("role") == "assistant"
+                    else m
+                    for m in messages
+                ]
+                ct_kwargs = (
+                    {"enable_thinking": False}
+                    if recovery
+                    else (
+                        {"reasoning_effort": self.reasoning_effort} if self.reasoning_effort else {}
+                    )
+                )
+                options.update(temperature=0.6, chat_template_kwargs=ct_kwargs)
+            else:
+                ct_kwargs = {
+                    "enable_thinking": not recovery,
+                    "preserve_thinking": not recovery,
+                }
+                if self.reasoning_effort:
+                    ct_kwargs["reasoning_effort"] = self.reasoning_effort
+                options.update(
+                    top_k=20,
+                    repetition_penalty=1.08,
+                    chat_template_kwargs=ct_kwargs,
+                )
         if self.tools:
             options["tools"] = self.tools
         reply = self.endpoint.chat(messages, **options)
@@ -589,9 +659,11 @@ def main():
         lower_api_key,
         budget.lower_deadline,
         direct=bool(config.get("direct", True)),
+        retries=int(config.get("retries", 0)),
         strict_context=strict_profile,
         context_length=initial_context_len,
         on_context_len=sync_context_len,
+        stream=bool(config.get("stream", False)),
     )
     # The pinned adapter loads its simulator and PhysLM dependencies in this interpreter.
     args.output.mkdir(parents=True, exist_ok=False)
