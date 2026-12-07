@@ -33,6 +33,15 @@ def extract_stop_reasons(feedback: dict[str, Any] | None) -> list[str]:
     return reasons
 
 
+def _openness_to_cmd(value: Any) -> str | None:
+    if value is None:
+        return None
+    try:
+        return "open" if float(value) >= 0.5 else "close"
+    except (TypeError, ValueError):
+        return None
+
+
 def extract_gripper_commands(
     action: dict[str, Any], feedback: dict[str, Any] | None
 ) -> list[tuple[str, str]]:
@@ -40,29 +49,45 @@ def extract_gripper_commands(
     events: list[tuple[str, str]] = []
     role = str(action.get("role") or "")
     steps = list((feedback or {}).get("steps") or ())
+    has_explicit_gripper_step = False
     for step in steps:
         if not isinstance(step, dict):
             continue
         if step.get("tool") == "gripper_control":
+            has_explicit_gripper_step = True
             receipt = step.get("receipt") or {}
             if step.get("error") or receipt.get("reached_target") is False:
                 continue
-            req = receipt.get("requested_openness")
-            if req is not None:
-                events.append((role, "open" if float(req) >= 0.5 else "close"))
+            cmd = _openness_to_cmd(receipt.get("requested_openness"))
+            if cmd is not None:
+                events.append((role, cmd))
     if events:
         return events
-    # If feedback reported any stop/error (or explicit steps without gripper_control), do not
-    # assume the requested gripper command ran.
-    if extract_stop_reasons(feedback) or steps:
+    # Never infer a gripper state change if any step stopped/errored, or if an explicit
+    # gripper_control step was reported without a valid completion receipt.
+    if extract_stop_reasons(feedback) or has_explicit_gripper_step:
         return []
+    # When move_to / motion_traj succeeded cleanly (including when feedback["steps"] reports
+    # tool="move_to" / "motion_traj" rather than a separate tool="gripper_control" step),
+    # read the executed gripper command from the action or its waypoints.
     stage = action.get("stage")
-    if stage in ("move_to", "gripper_control") and action.get("gripper") in ("open", "close"):
-        events.append((role, str(action["gripper"])))
+    if stage in ("move_to", "gripper_control"):
+        if action.get("gripper") in ("open", "close"):
+            events.append((role, str(action["gripper"])))
+        else:
+            cmd = _openness_to_cmd(action.get("gripper_openness"))
+            if cmd is not None:
+                events.append((role, cmd))
     elif stage == "motion_traj":
         for wp in action.get("waypoints") or ():
-            if isinstance(wp, dict) and wp.get("gripper") in ("open", "close"):
+            if not isinstance(wp, dict):
+                continue
+            if wp.get("gripper") in ("open", "close"):
                 events.append((role, str(wp["gripper"])))
+            else:
+                cmd = _openness_to_cmd(wp.get("gripper_openness"))
+                if cmd is not None:
+                    events.append((role, cmd))
     return events
 
 
@@ -171,7 +196,9 @@ class MilestoneDetector:
                 continue
             if cmd == "close":
                 self.holding_by_role[grip_role] = True
-                if isinstance(z_after, (int, float)):
+                if isinstance(z_before, (int, float)) and isinstance(z_after, (int, float)):
+                    self._pending_grasp_z[grip_role] = min(float(z_before), float(z_after))
+                elif isinstance(z_after, (int, float)):
                     self._pending_grasp_z[grip_role] = float(z_after)
                 elif isinstance(z_before, (int, float)):
                     self._pending_grasp_z[grip_role] = float(z_before)
@@ -180,8 +207,11 @@ class MilestoneDetector:
                 was_holding = self.holding_by_role.get(grip_role, False)
                 self.holding_by_role[grip_role] = False
                 self._pending_grasp_z[grip_role] = None
-                if was_holding and isinstance(z_after, (int, float)):
-                    self._pending_release_z[grip_role] = float(z_after)
+                if was_holding:
+                    if isinstance(z_before, (int, float)) and isinstance(z_after, (int, float)):
+                        self._pending_release_z[grip_role] = min(float(z_before), float(z_after))
+                    elif isinstance(z_after, (int, float)):
+                        self._pending_release_z[grip_role] = float(z_after)
 
         # Check whether a closed arm has now lifted enough for post-grasp visual QA.
         grasp_z = self._pending_grasp_z.get(role)

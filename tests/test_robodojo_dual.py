@@ -1333,3 +1333,84 @@ def test_robodojo_runner_stage_compact_end_to_end_prefix_stability(tmp_path: Pat
     assert [e["stage_index"] for e in rollover_events] == [1, 2]
     assert [e["compacted_observations"] for e in rollover_events] == [4, 8]
 
+
+def test_milestone_detector_triggers_on_move_to_steps_without_gripper_control():
+    """Regression: move_to(..., gripper='close'|'open') with steps=[{tool:'move_to'}] must fire."""
+    from robodojo_dual.detectors import extract_gripper_commands
+
+    cfg = DualSystemConfig(grasp_lift_trigger_mm=45.0, release_lift_trigger_mm=25.0)
+    md = MilestoneDetector(cfg)
+
+    clean_move_fb = {"steps": [{"tool": "move_to", "receipt": {"reached_target": True}}]}
+    stopped_move_fb = {
+        "steps": [
+            {
+                "tool": "move_to",
+                "receipt": {
+                    "reached_target": False,
+                    "stop": {"reason": "ik_candidates_in_collision"},
+                },
+            }
+        ]
+    }
+    failed_grip_fb = {
+        "steps": [{"tool": "gripper_control", "receipt": {"reached_target": False}}]
+    }
+
+    # 1. Stopped move_to or failed gripper_control MUST NOT mark arm as holding.
+    close_act = {"stage": "move_to", "role": "right", "gripper": "close"}
+    assert extract_gripper_commands(close_act, stopped_move_fb) == []
+    assert extract_gripper_commands(close_act, failed_grip_fb) == []
+
+    # 2. Clean move_to(..., gripper='close') with tool='move_to' receipt MUST arm grasp_check.
+    assert extract_gripper_commands(close_act, clean_move_fb) == [("right", "close")]
+    t0 = md.record_execution(
+        action=close_act,
+        feedback=clean_move_fb,
+        tcp_before={"right": {"xyz_mm": [100.0, 0.0, 790.0]}},
+        tcp_after={"right": {"xyz_mm": [100.0, 0.0, 790.0]}},
+    )
+    assert t0 is None
+    assert md.holding_by_role["right"] is True
+
+    # Lift +55 mm -> grasp_check MUST fire!
+    hold_act = {"stage": "move_to", "role": "right", "gripper": "hold"}
+    t1 = md.record_execution(
+        action=hold_act,
+        feedback=clean_move_fb,
+        tcp_before={"right": {"xyz_mm": [100.0, 0.0, 790.0]}},
+        tcp_after={"right": {"xyz_mm": [100.0, 0.0, 845.0]}},
+    )
+    assert t1 is not None and t1.kind == "grasp_check" and t1.role == "right"
+
+    # 3. Clean move_to(..., gripper='open') with tool='move_to' receipt + lift -> placement_check!
+    open_act = {"stage": "move_to", "role": "right", "gripper": "open"}
+    t2 = md.record_execution(
+        action=open_act,
+        feedback=clean_move_fb,
+        tcp_before={"right": {"xyz_mm": [120.0, 0.0, 800.0]}},
+        tcp_after={"right": {"xyz_mm": [120.0, 0.0, 800.0]}},
+    )
+    assert t2 is None
+    assert md.holding_by_role["right"] is False
+    t3 = md.record_execution(
+        action=hold_act,
+        feedback=clean_move_fb,
+        tcp_before={"right": {"xyz_mm": [120.0, 0.0, 800.0]}},
+        tcp_after={"right": {"xyz_mm": [120.0, 0.0, 835.0]}},
+    )
+    assert t3 is not None and t3.kind == "placement_check" and t3.role == "right"
+
+    # 4. motion_traj waypoint gripper + continuous gripper_openness also detected cleanly.
+    traj_act = {
+        "stage": "motion_traj",
+        "role": "left",
+        "waypoints": [{"xyz_mm": [0, 0, 800], "gripper": "close"}],
+    }
+    assert extract_gripper_commands(
+        traj_act, {"steps": [{"tool": "motion_traj", "receipt": {"reached_target": True}}]}
+    ) == [("left", "close")]
+    cont_act = {"stage": "move_to", "role": "right", "gripper": "hold", "gripper_openness": 0.05}
+    assert extract_gripper_commands(cont_act, clean_move_fb) == [("right", "close")]
+
+
