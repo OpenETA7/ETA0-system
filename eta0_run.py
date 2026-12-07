@@ -300,6 +300,7 @@ class ExecutorPolicy:
         api_style="vllm",
         tools=None,
         action_format="json",
+        reasoning_effort=None,
     ):
         self.endpoint = endpoint
         self.seed = seed
@@ -308,6 +309,11 @@ class ExecutorPolicy:
         self.api_style = api_style
         self.tools = tools
         self.action_format = action_format
+        self.reasoning_effort = (
+            reasoning_effort
+            if reasoning_effort is not None
+            else ("low" if action_format == "xml_action" else None)
+        )
         self.recover_next = False
 
     def __call__(self, messages):
@@ -332,13 +338,16 @@ class ExecutorPolicy:
             max_tokens=self.max_tokens,
         )
         if self.api_style != "openai":
+            ct_kwargs = {
+                "enable_thinking": not recovery,
+                "preserve_thinking": not recovery,
+            }
+            if self.reasoning_effort:
+                ct_kwargs["reasoning_effort"] = self.reasoning_effort
             options.update(
                 top_k=20,
                 repetition_penalty=1.08,
-                chat_template_kwargs={
-                    "enable_thinking": not recovery,
-                    "preserve_thinking": not recovery,
-                },
+                chat_template_kwargs=ct_kwargs,
             )
         if self.tools:
             options["tools"] = self.tools
@@ -564,12 +573,18 @@ def main():
         if serving_state["policy"] is not None:
             serving_state["policy"].max_tokens = new_out
 
+    lower_api_key = (
+        config.get("api_key")
+        or os.environ.get(config.get("api_key_env", "INF_API_KEY"), "")
+        or os.environ.get("LOWER_API_KEY", "")
+    )
+    lower_reasoning_effort = config.get("reasoning_effort")
     lower = ChatEndpoint(
         config["base_url"],
         config["model"],
-        config["api_key"],
+        lower_api_key,
         budget.lower_deadline,
-        direct=True,
+        direct=bool(config.get("direct", True)),
         strict_context=strict_profile,
         context_length=initial_context_len,
         on_context_len=sync_context_len,
@@ -895,6 +910,7 @@ def main():
                     max_tokens=serving_state["max_output_tokens"],
                     api_style=api_style,
                     action_format=research_cfg.executor_protocol,
+                    reasoning_effort=lower_reasoning_effort,
                 )
                 serving_state["policy"] = policy
                 session_compactor = new_compactor()
