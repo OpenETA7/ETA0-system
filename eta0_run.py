@@ -519,11 +519,15 @@ def main():
         from research.pragmatics import load_pragmatics_manifest
 
         research_cfg = load_research_config(args.research_config)
-        if research_cfg.executor_protocol == "xml_action" and args.completion_query is True:
-            p.error(
-                "--completion-query conflicts with executor_protocol='xml_action' "
-                "(ETA0-1204 training prompt explicitly disables check_task_completion)"
-            )
+        if research_cfg.executor_protocol == "xml_action":
+            if args.completion_query is True:
+                p.error(
+                    "--completion-query conflicts with executor_protocol='xml_action' "
+                    "(ETA0-1204 training prompt explicitly disables check_task_completion)"
+                )
+            completion_enabled = False
+            collect_progress = False
+            progress_access = "hidden"
         if args.pragmatics_manifest:
             pragmatics_manifest = load_pragmatics_manifest(args.pragmatics_manifest)
             pragmatics_case = pragmatics_manifest.get(args.pragmatics_case)
