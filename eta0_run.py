@@ -298,24 +298,31 @@ class ExecutorPolicy:
         *,
         max_tokens=DEFAULT_MAX_OUTPUT_TOKENS,
         api_style="vllm",
+        tools=None,
+        action_format="json",
     ):
         self.endpoint = endpoint
         self.seed = seed
         self.recover_length = recover_length
         self.max_tokens = max_tokens
         self.api_style = api_style
+        self.tools = tools
+        self.action_format = action_format
         self.recover_next = False
 
     def __call__(self, messages):
         recovery = self.recover_next
         if recovery:
+            recovery_instruction = (
+                "The last generation was truncated. "
+                "Use the current observation and return exactly one valid <action> XML element."
+                if self.action_format == "xml_action"
+                else "The last generation was truncated. "
+                "Use the current observation and return exactly one valid action JSON."
+            )
             messages = [
                 *messages,
-                {
-                    "role": "user",
-                    "content": "The last generation was truncated. "
-                    "Use the current observation and return exactly one valid action JSON.",
-                },
+                {"role": "user", "content": recovery_instruction},
             ]
         options = dict(
             seed=self.seed,
@@ -333,6 +340,8 @@ class ExecutorPolicy:
                     "preserve_thinking": not recovery,
                 },
             )
+        if self.tools:
+            options["tools"] = self.tools
         reply = self.endpoint.chat(messages, **options)
         self.seed += 1
         self.recover_next = (
@@ -362,8 +371,22 @@ def main():
     p.add_argument("--wall-seconds", type=int, default=2700)
     p.add_argument(
         "--mode",
-        choices=["request", "base", "plan", "judge", "teacher"],
+        choices=["request", "research-v2", "base", "plan", "judge", "teacher"],
         help="role preset; individual switches override it",
+    )
+    p.add_argument(
+        "--research-config",
+        type=Path,
+        help="versioned JSON config for --mode research-v2",
+    )
+    p.add_argument(
+        "--pragmatics-manifest",
+        type=Path,
+        help="frozen LIBERO-Pragmatics JSON manifest for --mode research-v2",
+    )
+    p.add_argument(
+        "--pragmatics-case",
+        help="case_id inside --pragmatics-manifest (enables deterministic SlotOracle)",
     )
     for feature in ("rewrite", "retrieve", "clarify"):
         p.add_argument("--" + feature, action=argparse.BooleanOptionalAction)
@@ -421,12 +444,20 @@ def main():
             if any(getattr(args, r) is not None for r in ("teacher", "supervisor", "planner"))
             else "request"
         )
-    if args.mode == "request" and any(
+    if args.mode in {"request", "research-v2"} and any(
         getattr(args, r) for r in ("teacher", "supervisor", "planner")
     ):
         p.error(
-            "request mode owns the attempt boundary; select a legacy preset to enable those roles"
+            "request/research-v2 mode owns the boundary; "
+            "select a legacy preset to enable those roles"
         )
+    if args.mode == "research-v2":
+        if not args.research_config:
+            p.error("--mode research-v2 requires --research-config")
+        if bool(args.pragmatics_manifest) != bool(args.pragmatics_case):
+            p.error("--pragmatics-manifest and --pragmatics-case must be provided together")
+    elif args.research_config or args.pragmatics_manifest or args.pragmatics_case:
+        p.error("--research-config and --pragmatics-* require --mode research-v2")
     if args.mode != "request" and (
         any(getattr(args, r) is not None for r in ("rewrite", "retrieve", "clarify"))
         or args.demo_library
@@ -469,9 +500,38 @@ def main():
     progress_access = "default"
     if args.progress_query_ablation:
         progress_access = "on_request" if completion_enabled else "hidden"
-    if args.mode == "request":
+    if args.mode in {"request", "research-v2"}:
         progress_access = "on_request" if completion_enabled else "hidden"
-    budget = EpisodeBudget(args.wall_seconds, args.upper_wall_seconds)
+    research_cfg = None
+    pragmatics_manifest = None
+    pragmatics_case = None
+    if args.mode == "research-v2":
+        from research.config import load_research_config
+        from research.pragmatics import load_pragmatics_manifest
+
+        research_cfg = load_research_config(args.research_config)
+        if research_cfg.executor_protocol == "xml_action" and args.completion_query is True:
+            p.error(
+                "--completion-query conflicts with executor_protocol='xml_action' "
+                "(ETA0-1204 training prompt explicitly disables check_task_completion)"
+            )
+        if args.pragmatics_manifest:
+            pragmatics_manifest = load_pragmatics_manifest(args.pragmatics_manifest)
+            pragmatics_case = pragmatics_manifest.get(args.pragmatics_case)
+            if (
+                pragmatics_case.suite != args.suite
+                or pragmatics_case.task_id != args.task
+                or pragmatics_case.initial_index != args.initial_index
+            ):
+                p.error(
+                    f"pragmatics case {pragmatics_case.case_id} identity mismatch with CLI flags"
+                )
+            if args.instruction and args.instruction != pragmatics_case.user_prompt:
+                p.error("--instruction cannot override a frozen --pragmatics-case prompt")
+    budget = EpisodeBudget(
+        research_cfg.total_wall_seconds if research_cfg else args.wall_seconds,
+        research_cfg.upper_wall_seconds if research_cfg else args.upper_wall_seconds,
+    )
     config = json.loads(args.executor_client.read_text())
     api_style = config.get("api_style", "vllm")
     strict_profile = args.strict_serving_profile or bool(config.get("strict_serving_profile"))
@@ -536,7 +596,11 @@ def main():
                 adapter, args.instruction_mode, collect_progress, args.libero_source_root
             )
             adapter = semantic
-        task = args.instruction or adapter.instruction
+        task = (
+            args.instruction
+            or (pragmatics_case.user_prompt if pragmatics_case else None)
+            or adapter.instruction
+        )
         long_task = (
             bool(semantic and semantic.long_task)
             if args.task_length == "auto"
@@ -545,6 +609,12 @@ def main():
         need_upper = (roles["planner"] and long_task) or roles["teacher"] or roles["supervisor"]
         if args.mode == "request":
             need_upper = rewrite or clarify or retrieve
+        elif args.mode == "research-v2":
+            need_upper = (
+                research_cfg.routing_mode != "always_direct"
+                or research_cfg.rescue_mode in {"hint_only", "hint_and_reset"}
+                or research_cfg.experience_mode != "off"
+            )
         upper = (
             upper_endpoint(args.boyue_config, lambda: budget.upper_deadline) if need_upper else None
         )
@@ -560,7 +630,7 @@ def main():
                 plateau=args.stall_plateau,
                 max_upper_calls=args.max_upper_calls,
             )
-            if upper and args.mode != "request"
+            if upper and args.mode not in {"request", "research-v2"}
             else None
         )
         (args.output / "run.json").write_text(
@@ -595,9 +665,23 @@ def main():
                     )
                     if args.mode == "request"
                     else None,
-                    max_actions=args.max_actions,
-                    max_calls=args.max_calls,
-                    wall_seconds=args.wall_seconds,
+                    research_v2=dict(
+                        config=research_cfg.to_record(),
+                        pragmatics_manifest_sha256=(
+                            pragmatics_manifest.digest if pragmatics_manifest else None
+                        ),
+                        pragmatics_case_id=pragmatics_case.case_id if pragmatics_case else None,
+                        pragmatics_category=pragmatics_case.category if pragmatics_case else None,
+                    )
+                    if args.mode == "research-v2"
+                    else None,
+                    max_actions=research_cfg.total_max_actions
+                    if research_cfg
+                    else args.max_actions,
+                    max_calls=research_cfg.total_max_calls if research_cfg else args.max_calls,
+                    wall_seconds=research_cfg.total_wall_seconds
+                    if research_cfg
+                    else args.wall_seconds,
                 ),
                 ensure_ascii=False,
             )
@@ -741,6 +825,139 @@ def main():
             finally:
                 if gate:
                     gate.close()
+            print(json.dumps(result, ensure_ascii=False))
+            return
+        if args.mode == "research-v2":
+            from harness import write_observation
+            from research.controller import run_research_request
+            from research.experience import DistilledExperienceLibrary, infer_skill_family
+            from research.pragmatics import SlotOracle
+            from research.xml_tools import (
+                XmlProtocolFormatter,
+                XmlQueryBackend,
+                load_eta0_1204_system_prompt,
+                parse_executor_xml_message,
+                write_xml_observation,
+            )
+
+            use_xml_executor = research_cfg.executor_protocol == "xml_action"
+            # ETA0-preview-27B-1204 training prompt explicitly disables check_task_completion.
+            effective_progress_access = (
+                "hidden" if use_xml_executor and args.completion_query is None else progress_access
+            )
+
+            def _live_gripper_width_mm():
+                inner = getattr(adapter, "adapter", adapter)
+                provider = getattr(inner, "p", None)
+                if provider is not None and callable(
+                    getattr(provider, "gripper_open_width_m", None)
+                ):
+                    return round(provider.gripper_open_width_m() * 1000.0, 1)
+                return None
+
+            xml_formatter = (
+                XmlProtocolFormatter(gripper_width_mm_fn=_live_gripper_width_mm)
+                if use_xml_executor
+                else None
+            )
+            oracle = SlotOracle(pragmatics_case) if pragmatics_case else None
+            exp_lib = (
+                DistilledExperienceLibrary(research_cfg.experience_library)
+                if research_cfg.experience_mode != "off" and research_cfg.experience_library
+                else None
+            )
+            excluded_families = (
+                {infer_skill_family(native_goal)}
+                if research_cfg.experience_split_policy == "cross_family"
+                else frozenset()
+            )
+
+            def chat_v2(messages, *, deadline, **options):
+                upper.deadline = deadline
+                return upper.chat(messages, **options)
+
+            def run_session(
+                path,
+                session_budget,
+                rem_actions,
+                rem_calls,
+                observation,
+                session_instruction,
+                context,
+                session_num,
+                on_step_boundary,
+            ):
+                lower.deadline = session_budget.lower_deadline
+                policy = ExecutorPolicy(
+                    lower,
+                    args.seed + (session_num - 1) * research_cfg.total_max_calls,
+                    args.recover_length,
+                    max_tokens=serving_state["max_output_tokens"],
+                    api_style=api_style,
+                    action_format=research_cfg.executor_protocol,
+                )
+                serving_state["policy"] = policy
+                session_compactor = new_compactor()
+                session_compactor.task = session_instruction
+                session_prompt = (
+                    load_eta0_1204_system_prompt()
+                    if use_xml_executor
+                    else ACTION_PROMPT.replace(
+                        "40 motion segments and 120 model calls",
+                        f"{rem_actions} motion segments and {rem_calls} model calls",
+                    )
+                )
+                return run(
+                    adapter,
+                    policy,
+                    instruction=session_instruction,
+                    action_prompt=session_prompt,
+                    output_dir=path,
+                    max_calls=rem_calls,
+                    max_actions=rem_actions,
+                    native_finish_feedback=True,
+                    bind_observation_ids=True,
+                    context_compactor=session_compactor,
+                    initial_observation=observation,
+                    attempt_context=context,
+                    budget=session_budget,
+                    progress_access=effective_progress_access,
+                    on_step_boundary=on_step_boundary,
+                    message_parser=parse_executor_xml_message if use_xml_executor else None,
+                    protocol_formatter=xml_formatter,
+                    observation_writer=(
+                        write_xml_observation if use_xml_executor else write_observation
+                    ),
+                    query_backend=XmlQueryBackend if use_xml_executor else None,
+                )
+
+            request_dir = args.output / "rollout"
+            result = run_research_request(
+                adapter,
+                goal=task,
+                output=request_dir,
+                execute_session=run_session,
+                config=research_cfg,
+                chat=chat_v2 if upper else None,
+                ask=oracle.ask if oracle else None,
+                experience_library=exp_lib,
+                exclude_task_names={adapter.meta["task_name"]}
+                if adapter.meta.get("task_name")
+                else frozenset(),
+                exclude_families=excluded_families,
+                lower_call_counter=lambda: lower.chat_calls,
+                progress_access=effective_progress_access,
+            )
+            result.update(
+                lower_chat_calls=lower.chat_calls,
+                lower_chat_s=lower.chat_seconds,
+                upper_calls=upper.chat_calls if upper else 0,
+                episode_wall_s=time.monotonic() - budget.start,
+                oracle_summary=oracle.summary() if oracle else None,
+            )
+            (request_dir / "RESULT.json").write_text(
+                json.dumps(result, indent=2, ensure_ascii=False) + "\n"
+            )
             print(json.dumps(result, ensure_ascii=False))
             return
         remaining = budget.lower_deadline() - time.monotonic()
