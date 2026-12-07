@@ -191,6 +191,7 @@ class DualSystemConfig:
     safe_retreat_z_mm: float = 50.0
     return_home_safe_z_mm: float = 880.0
     allow_continuous_gripper: bool = False  # Ready for checked_control.py openness in [0, 1]
+    auto_clamp_move_to: bool = False  # Safely scale oversized move_to deltas along same direction
 
     def validate(self) -> None:
         if self.mode not in _VALID_MODES:

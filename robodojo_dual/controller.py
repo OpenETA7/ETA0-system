@@ -18,6 +18,7 @@ Key architectural guarantees:
 from __future__ import annotations
 
 import json
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -285,7 +286,9 @@ class DualSystemRunner:
             self._log_event("override_grounding_skipped", error=str(exc))
         return None
 
-    def _build_directive_dict(self) -> dict[str, Any]:
+    def _build_directive_dict(
+        self, tcp_summary: dict[str, dict[str, Any]] | None = None
+    ) -> dict[str, Any]:
         assert self.plan is not None
         sg = self.plan.active_subgoal()
         safety: dict[str, Any] = {
@@ -298,18 +301,57 @@ class DualSystemRunner:
         if self.plan.single_arm_lock:
             safety["single_arm_lock"] = self.plan.single_arm_lock
 
+        assigned_arm = self.plan.single_arm_lock or sg.assigned_arm
+        anchor_out: dict[str, Any] | None = (
+            dict(self.grounded_anchor) if isinstance(self.grounded_anchor, dict) else None
+        )
+        if anchor_out is not None and isinstance(tcp_summary, dict):
+            target_xyz = anchor_out.get("recommended_pregrasp_xyz_mm") or anchor_out.get(
+                "visible_surface_world_mm"
+            )
+            role = assigned_arm if assigned_arm in ("left", "right") else None
+            if role is None and isinstance(target_xyz, list) and len(target_xyz) == 3:
+                # Pick closer available arm in XY when assigned_arm == "either"
+                best_role: str | None = None
+                best_dist = float("inf")
+                for cand in ("left", "right"):
+                    c_xyz = (tcp_summary.get(cand) or {}).get("xyz_mm")
+                    if isinstance(c_xyz, list) and len(c_xyz) == 3:
+                        d = math.hypot(target_xyz[0] - c_xyz[0], target_xyz[1] - c_xyz[1])
+                        if d < best_dist:
+                            best_dist = d
+                            best_role = cand
+                role = best_role
+            tcp_xyz = (tcp_summary.get(role) or {}).get("xyz_mm") if role else None
+            if (
+                role is not None
+                and isinstance(target_xyz, list)
+                and len(target_xyz) == 3
+                and isinstance(tcp_xyz, list)
+                and len(tcp_xyz) == 3
+            ):
+                dx = round(float(target_xyz[0]) - float(tcp_xyz[0]), 1)
+                dy = round(float(target_xyz[1]) - float(tcp_xyz[1]), 1)
+                dz_pre = round(float(target_xyz[2]) - float(tcp_xyz[2]), 1)
+                anchor_out["active_arm_for_delta"] = role
+                anchor_out["delta_to_pregrasp_mm"] = [dx, dy, dz_pre]
+                anchor_out["xy_error_mm"] = round(math.hypot(dx, dy), 1)
+                gz = anchor_out.get("recommended_grasp_z_mm")
+                if isinstance(gz, (int, float)):
+                    anchor_out["delta_to_grasp_z_mm"] = round(float(gz) - float(tcp_xyz[2]), 1)
+
         directive: dict[str, Any] = {
             "current_subgoal_id": sg.id,
             "progress": self.plan.progress_str(),
             "subgoal_summary": sg.summary,
             "target_object_visual_cue": sg.target_cue,
-            "assigned_arm": self.plan.single_arm_lock or sg.assigned_arm,
+            "assigned_arm": assigned_arm,
             "required_action_phase": sg.action_phase,
             "return_to_origin_unlocked": self.return_to_origin_unlocked
             if self.plan.requires_return_to_origin
             else None,
             "forbidden_actions": sg.forbidden_actions or None,
-            "grounded_anchor": self.grounded_anchor,
+            "grounded_anchor": anchor_out,
             "safety_constraints": safety,
             "last_audit": self.last_audit,
         }
@@ -370,7 +412,13 @@ class DualSystemRunner:
             parts.append(_text_part(self._pending_handoff_banner))
             self._pending_handoff_banner = None
         if self.plan is not None and self.config.mode != "single":
-            parts.append(_text_part(format_supervisor_directive_xml(self._build_directive_dict())))
+            parts.append(
+                _text_part(
+                    format_supervisor_directive_xml(
+                        self._build_directive_dict(tcp_summary=tcp_summary)
+                    )
+                )
+            )
 
         self.messages.append({"role": "user", "content": parts})
         self.observation_msg_indices.append(len(self.messages) - 1)
@@ -687,6 +735,7 @@ class DualSystemRunner:
                 else (obs.state or {}).get("active_wrist_role")
             )
 
+            clamped_from: dict[str, Any] | None = None
             try:
                 if choice.get("finish_reason") not in (None, "stop"):
                     raise ValueError(
@@ -698,7 +747,9 @@ class DualSystemRunner:
                     max_downward_step_mm=self.config.max_downward_step_mm,
                     forbid_close_while_descending=self.config.forbid_close_while_descending,
                     allow_continuous_gripper=self.config.allow_continuous_gripper,
+                    auto_clamp_move_to=self.config.auto_clamp_move_to,
                 )
+                clamped_from = raw_action.pop("_clamped_from", None)
                 if raw_action.get("observation_id") != obs.robot.observation_id:
                     raise ValueError(
                         f"stale observation_id {raw_action.get('observation_id')!r}; "
@@ -800,7 +851,9 @@ class DualSystemRunner:
                                         "content": [
                                             _text_part(
                                                 format_supervisor_directive_xml(
-                                                    self._build_directive_dict()
+                                                    self._build_directive_dict(
+                                                        tcp_summary=tcp_summary
+                                                    )
                                                 )
                                             )
                                         ],
@@ -820,6 +873,13 @@ class DualSystemRunner:
 
             # Append crisp execution feedback + H8.1 reminders.
             model_feedback: dict[str, Any] = {"execution": feedback}
+            if clamped_from is not None:
+                model_feedback["step_clamped_guidance"] = (
+                    f"Requested move {clamped_from} exceeded single-step limits and was safely "
+                    f"scaled along the same direction to delta={compiled_action.get('delta_mm')} "
+                    f"rot={compiled_action.get('rotation_vector_deg')}. Continue with another "
+                    "step if further travel is needed."
+                )
             stops = extract_stop_reasons(feedback)
             if "physical_contact_penetration_limit" in stops:
                 model_feedback["contact_stop_guidance"] = (

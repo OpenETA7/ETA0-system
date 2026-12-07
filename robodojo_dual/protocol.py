@@ -211,6 +211,7 @@ def parse_lower_action_xml(
     max_downward_step_mm: float = 40.0,
     forbid_close_while_descending: bool = True,
     allow_continuous_gripper: bool = False,
+    auto_clamp_move_to: bool = False,
 ) -> dict[str, Any]:
     """Parse native ETA0-preview-27B-1204 `<action><stage>...</stage>...</action>` XML."""
     if not isinstance(content, str):
@@ -274,15 +275,44 @@ def parse_lower_action_xml(
         if grip not in _GRIPPER_VALUES:
             raise ValueError(f"invalid gripper_command: {grip!r}")
         openness = _parse_openness(fields, allow_continuous_gripper=allow_continuous_gripper)
-        if delta[2] < -abs(max_downward_step_mm):
-            raise ValueError(
-                f"Unsafe downward move dz={delta[2]:.1f} mm (< -{abs(max_downward_step_mm):.0f} "
-                "mm) risks penetrating the table. Split descent into checked -20 to -35 mm steps."
-            )
         if forbid_close_while_descending and grip == "close" and delta[2] < -5.0:
             raise ValueError(
                 "Never combine downward translation with gripper_command=close. "
                 "Descend with hold first, then close in place with delta_position_mm = 0 0 0."
+            )
+        clamped_from: dict[str, Any] | None = None
+        max_dz = abs(max_downward_step_mm)
+        if auto_clamp_move_to:
+            orig_delta = list(delta)
+            orig_rot = list(rot)
+            scale = 1.0
+            if delta[2] < -max_dz:
+                scale = min(scale, max_dz / abs(delta[2]))
+            norm_d = math.sqrt(sum(v * v for v in delta))
+            if norm_d > 98.0:
+                scale = min(scale, 98.0 / norm_d)
+            max_abs_d = max(abs(v) for v in delta)
+            if max_abs_d > 98.0:
+                scale = min(scale, 98.0 / max_abs_d)
+            if scale < 1.0:
+                delta = [round(v * scale, 1) for v in delta]
+                if delta[2] < -max_dz:
+                    delta[2] = round(-max_dz, 1)
+            rot_scale = 1.0
+            norm_r = math.sqrt(sum(v * v for v in rot))
+            if norm_r > 29.5:
+                rot_scale = min(rot_scale, 29.5 / norm_r)
+            max_abs_r = max(abs(v) for v in rot)
+            if max_abs_r > 29.5:
+                rot_scale = min(rot_scale, 29.5 / max_abs_r)
+            if rot_scale < 1.0:
+                rot = [round(v * rot_scale, 2) for v in rot]
+            if scale < 1.0 or rot_scale < 1.0:
+                clamped_from = {"delta_mm": orig_delta, "rotation_vector_deg": orig_rot}
+        elif delta[2] < -max_dz:
+            raise ValueError(
+                f"Unsafe downward move dz={delta[2]:.1f} mm (< -{max_dz:.0f} "
+                "mm) risks penetrating the table. Split descent into checked -20 to -35 mm steps."
             )
         out: dict[str, Any] = {
             "stage": "move_to",
@@ -292,6 +322,8 @@ def parse_lower_action_xml(
             "rotation_vector_deg": rot,
             "gripper": grip,
         }
+        if clamped_from is not None:
+            out["_clamped_from"] = clamped_from
         if openness is not None:
             out["openness"] = openness
         return out
@@ -557,6 +589,26 @@ def format_lower_action_xml(action: dict[str, Any]) -> str:
     return "".join(parts)
 
 
+_UPPER_PLAIN_PARAM_KEYS = (
+    "diagnosis",
+    "recovery_strategy",
+    "override_action",
+    "assigned_arm",
+    "anchor_pixel_uv",
+    "anchor_bbox_xyxy",
+    "reset_lower_context",
+    "uncertainty",
+    "verdict",
+    "target_verified",
+    "observed_state",
+    "correction",
+    "single_arm_lock",
+    "requires_return_to_origin",
+    "task_notes",
+    "subgoals",
+)
+
+
 def parse_upper_xml_tool_call(
     content: str,
     *,
@@ -589,6 +641,16 @@ def parse_upper_xml_tool_call(
         if key in params:
             raise ValueError(f"duplicate XML parameter <parameter={key}>")
         params[key] = pval.strip()
+    # Rescue plain top-level <KEY>VALUE</KEY> fields when frontier VLMs drop `parameter=` after
+    # the first field (strip <subgoal>...</subgoal> first so nested subgoal fields never leak).
+    body_no_subgoals = re.sub(r"<subgoal\b[^>]*>.*?</subgoal\s*>", "", body, flags=re.S)
+    for key in _UPPER_PLAIN_PARAM_KEYS:
+        if key in params:
+            continue
+        search_src = body if key == "subgoals" else body_no_subgoals
+        m = re.search(rf"<{re.escape(key)}\s*>(.*?)</{re.escape(key)}\s*>", search_src, re.S)
+        if m is not None:
+            params[key] = m.group(1).strip()
     if not params:
         raise ValueError(f"no <parameter=...> entries parsed inside <function={func_name}>")
     return func_name, params

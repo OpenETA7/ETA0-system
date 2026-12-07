@@ -1,9 +1,9 @@
 {
   "arm_name": "arm3_event_dual_reset",
   "mode": "event_dual",
-  "max_lower_calls": 80,
-  "max_upper_calls": 12,
-  "max_actions": 40,
+  "max_lower_calls": 100,
+  "max_upper_calls": 14,
+  "max_actions": 55,
   "max_wall_seconds": 900.0,
   "max_upper_wall_ratio": 0.45,
   "lower_reasoning_effort": "low",
@@ -22,12 +22,13 @@
   "stall_consecutive_stops": 2,
   "stall_consecutive_rejections": 3,
   "stall_stagnation_window": 4,
-  "heartbeat_interval_macros": 7,
+  "heartbeat_interval_macros": 0,
   "heartbeat_min_gap_macros": 3,
   "recovery_policy": "hint_and_reset",
   "max_downward_step_mm": 40.0,
   "forbid_close_while_descending": true,
   "enforce_top_down_before_descent": true,
   "enforce_single_arm_lock": true,
-  "forbid_midair_open_after_ik_stop": true
+  "forbid_midair_open_after_ik_stop": true,
+  "auto_clamp_move_to": true
 }

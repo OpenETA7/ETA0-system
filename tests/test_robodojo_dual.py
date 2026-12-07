@@ -1470,4 +1470,80 @@ def test_bbox_query_filters_foreground_arm_occlusion_and_jpeg_encoder():
     assert jpg["image_url"]["url"].startswith("data:image/jpeg;base64,")
 
 
+def test_harness_v2_auto_clamp_plain_upper_tags_and_relative_anchor_delta(tmp_path: Path):
+    from robodojo_dual.controller import DualSystemRunner
+    from robodojo_dual.supervisor import EpisodePlan, Subgoal
+
+    # 1. Auto-clamp oversized move_to safely while still rejecting close-while-descending.
+    oversized = (
+        "<action><stage>move_to</stage><observation_id>obs-1</observation_id>"
+        "<role>right</role><delta_position_mm>160 0 -80</delta_position_mm>"
+        "<delta_rotation_vector_deg>-45 0 0</delta_rotation_vector_deg>"
+        "<gripper_command>hold</gripper_command></action>"
+    )
+    act = parse_lower_action_xml(
+        oversized, max_downward_step_mm=40.0, auto_clamp_move_to=True
+    )
+    assert act["delta_mm"][2] >= -40.0
+    dx, dy, dz = act["delta_mm"]
+    assert (dx * dx + dy * dy + dz * dz) ** 0.5 <= 98.5
+    assert abs(act["rotation_vector_deg"][0]) <= 29.6
+    assert "_clamped_from" in act
+
+    unsafe_close = (
+        "<action><stage>move_to</stage><observation_id>obs-1</observation_id>"
+        "<role>right</role><delta_position_mm>0 0 -30</delta_position_mm>"
+        "<delta_rotation_vector_deg>0 0 0</delta_rotation_vector_deg>"
+        "<gripper_command>close</gripper_command></action>"
+    )
+    with pytest.raises(ValueError, match="Never combine downward translation"):
+        parse_lower_action_xml(unsafe_close, auto_clamp_move_to=True)
+
+    # 2. Rescue plain <recovery_strategy>/<override_action> tags mixed after <parameter=...>.
+    mixed_plain = (
+        "<tool_call><function=diagnose_recovery>\n"
+        "<parameter=diagnosis>Arm stalled on table.</diagnosis>\n"
+        "<recovery_strategy>Lift +50 mm and re-center.</recovery_strategy>\n"
+        "<override_action>safe_retreat</override_action>\n"
+        "<anchor_pixel_uv>[300, 240]</anchor_pixel_uv>\n"
+        "</function></tool_call>"
+    )
+    fn, params = parse_upper_xml_tool_call(
+        mixed_plain, allowed_functions={"diagnose_recovery"}
+    )
+    assert fn == "diagnose_recovery"
+    assert params["diagnosis"] == "Arm stalled on table."
+    assert params["recovery_strategy"] == "Lift +50 mm and re-center."
+    assert params["override_action"] == "safe_retreat"
+    assert params["anchor_pixel_uv"] == "[300, 240]"
+
+    # 3. Directive computes live relative delta_to_pregrasp_mm / xy_error_mm / delta_to_grasp_z_mm.
+    env = MockRoboDojoEnv(task="stack_blocks")
+    ctrl = DualSystemRunner(
+        benchmark=env,
+        lower_policy=lambda _m: {},
+        upper_policy=None,
+        config=DualSystemConfig(),
+        episode_id="stack_blocks--run1",
+        instruction="Stack blocks.",
+        output_dir=tmp_path / "rel_delta",
+    )
+    ctrl.plan = EpisodePlan(
+        subgoals=[Subgoal(id="sg_1", summary="Grasp cube", target_cue="cube", assigned_arm="right")]
+    )
+    ctrl.grounded_anchor = {
+        "recommended_pregrasp_xyz_mm": [200.0, -50.0, 860.0],
+        "recommended_grasp_z_mm": 790.0,
+    }
+    d = ctrl._build_directive_dict(
+        tcp_summary={"right": {"xyz_mm": [160.0, -20.0, 900.0]}}
+    )
+    ga = d["grounded_anchor"]
+    assert ga["active_arm_for_delta"] == "right"
+    assert ga["delta_to_pregrasp_mm"] == [40.0, -30.0, -40.0]
+    assert ga["xy_error_mm"] == 50.0
+    assert ga["delta_to_grasp_z_mm"] == -110.0
+
+
+
 
