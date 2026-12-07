@@ -15,6 +15,7 @@ EXPERIENCE_MODES = frozenset({"off", "text_only", "one_keyframe"})
 EXPERIENCE_SPLIT_POLICIES = frozenset({"cross_task", "cross_family"})
 UPPER_PROTOCOLS = frozenset({"xml", "json"})
 EXECUTOR_PROTOCOLS = frozenset({"json", "xml_action"})
+CONTEXT_LAYOUTS = frozenset({"legacy", "prefix_stable", "stage_compact"})
 ALLOWED_FIELDS = frozenset(
     {
         "schema_version",
@@ -22,6 +23,9 @@ ALLOWED_FIELDS = frozenset(
         "routing_mode",
         "upper_protocol",
         "executor_protocol",
+        "context_layout",
+        "stage_stride",
+        "include_init_image",
         "clarify",
         "rewrite",
         "max_clarification_turns",
@@ -51,6 +55,9 @@ class ResearchConfig:
     routing_mode: str = "selective_fast_path"
     upper_protocol: str = "xml"
     executor_protocol: str = "json"
+    context_layout: str = "legacy"
+    stage_stride: int = 6
+    include_init_image: bool = False
     clarify: bool = True
     rewrite: bool = True
     max_clarification_turns: int = 2
@@ -80,6 +87,10 @@ class ResearchConfig:
             raise ValueError(f"unsupported upper_protocol: {self.upper_protocol}")
         if self.executor_protocol not in EXECUTOR_PROTOCOLS:
             raise ValueError(f"unsupported executor_protocol: {self.executor_protocol}")
+        if self.context_layout not in CONTEXT_LAYOUTS:
+            raise ValueError(f"unsupported context_layout: {self.context_layout}")
+        if type(self.stage_stride) is not int or self.stage_stride < 1:
+            raise ValueError("stage_stride must be a positive integer")
         if self.rescue_mode not in RESCUE_MODES:
             raise ValueError(f"unsupported rescue_mode: {self.rescue_mode}")
         if self.experience_mode not in EXPERIENCE_MODES:

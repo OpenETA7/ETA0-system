@@ -516,6 +516,27 @@ def main():
         action="store_true",
         help="use the frozen upstream module in the paired evaluation bundle",
     )
+    p.add_argument(
+        "--context-layout",
+        choices=["legacy", "prefix_stable", "stage_compact"],
+        default=None,
+        help=(
+            "executor context layout: legacy (default), prefix_stable (K=inf), "
+            "or stage_compact (K=stride)"
+        ),
+    )
+    p.add_argument(
+        "--stage-stride",
+        type=int,
+        default=None,
+        help="physical observation stride K for stage_compact rollovers (default: 6)",
+    )
+    p.add_argument(
+        "--include-init-image",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="pin initial external RGB frame into Episode-Static Block 1 across stage rollovers",
+    )
     args = p.parse_args()
     if args.mode is None:
         args.mode = (
@@ -572,6 +593,8 @@ def main():
         p.error("--upstream-base requires base mode without advisory roles or completion query")
     if min(args.max_upper_calls, args.stall_failures, args.stall_plateau) < 1:
         p.error("call and stall thresholds must be positive")
+    if args.stage_stride is not None and args.stage_stride < 1:
+        p.error("--stage-stride must be positive")
     completion_enabled = (
         not args.upstream_base if args.completion_query is None else args.completion_query
     )
@@ -611,6 +634,23 @@ def main():
                 )
             if args.instruction and args.instruction != pragmatics_case.user_prompt:
                 p.error("--instruction cannot override a frozen --pragmatics-case prompt")
+    effective_context_layout = (
+        args.context_layout
+        if args.context_layout is not None
+        else (research_cfg.context_layout if research_cfg else "legacy")
+    )
+    effective_stage_stride = (
+        args.stage_stride
+        if args.stage_stride is not None
+        else (research_cfg.stage_stride if research_cfg else 6)
+    )
+    effective_include_init_image = (
+        args.include_init_image
+        if args.include_init_image is not None
+        else (research_cfg.include_init_image if research_cfg else False)
+    )
+    if args.upstream_base and effective_context_layout != "legacy":
+        p.error("--upstream-base requires --context-layout legacy")
     budget = EpisodeBudget(
         research_cfg.total_wall_seconds if research_cfg else args.wall_seconds,
         research_cfg.upper_wall_seconds if research_cfg else args.upper_wall_seconds,
@@ -777,6 +817,13 @@ def main():
                     wall_seconds=research_cfg.total_wall_seconds
                     if research_cfg
                     else args.wall_seconds,
+                    context_layout=effective_context_layout,
+                    stage_stride=(
+                        effective_stage_stride
+                        if effective_context_layout == "stage_compact"
+                        else None
+                    ),
+                    include_init_image=effective_include_init_image,
                 ),
                 ensure_ascii=False,
             )
@@ -869,6 +916,9 @@ def main():
                     progress_access=progress_access,
                     on_observation=gate.observe_live if gate else None,
                     should_stop=gate.stop_requested if gate else None,
+                    context_layout=effective_context_layout,
+                    stage_stride=effective_stage_stride,
+                    include_init_image=effective_include_init_image,
                 )
 
             request_dir = args.output / "rollout"
@@ -1025,6 +1075,9 @@ def main():
                         write_xml_observation if use_xml_executor else write_observation
                     ),
                     query_backend=XmlQueryBackend if use_xml_executor else None,
+                    context_layout=effective_context_layout,
+                    stage_stride=effective_stage_stride,
+                    include_init_image=effective_include_init_image,
                 )
 
             request_dir = args.output / "rollout"
@@ -1086,6 +1139,9 @@ def main():
                 hierarchy=hierarchy,
                 budget=budget,
                 progress_access=progress_access,
+                context_layout=effective_context_layout,
+                stage_stride=effective_stage_stride,
+                include_init_image=effective_include_init_image,
                 **options,
             )
         result.update(

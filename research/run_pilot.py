@@ -45,6 +45,9 @@ def build_command(
     libero_root: Path | None,
     output_dir: Path,
     seed: int,
+    context_layout: str | None = None,
+    stage_stride: int | None = None,
+    include_init_image: bool | None = None,
 ) -> list[str]:
     cmd = [
         sim_python,
@@ -74,6 +77,14 @@ def build_command(
         cmd.extend(["--boyue-config", str(boyue_config)])
     if libero_root is not None:
         cmd.extend(["--libero-source-root", str(libero_root)])
+    if context_layout is not None:
+        cmd.extend(["--context-layout", context_layout])
+    if stage_stride is not None:
+        cmd.extend(["--stage-stride", str(stage_stride)])
+    if include_init_image is True:
+        cmd.append("--include-init-image")
+    elif include_init_image is False:
+        cmd.append("--no-include-init-image")
     return cmd
 
 
@@ -174,6 +185,17 @@ def main() -> None:
     p.add_argument("--boyue-config", type=Path)
     p.add_argument("--libero-source-root", type=Path, default=os.environ.get("ETA0_LIBERO_ROOT"))
     p.add_argument("--seed", type=int, default=1234)
+    p.add_argument(
+        "--context-layout",
+        choices=["legacy", "prefix_stable", "stage_compact"],
+        default=None,
+    )
+    p.add_argument("--stage-stride", type=int, default=None)
+    p.add_argument(
+        "--include-init-image",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+    )
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--report", action="store_true")
     args = p.parse_args()
@@ -213,6 +235,9 @@ def main() -> None:
                 libero_root=args.libero_source_root.resolve() if args.libero_source_root else None,
                 output_dir=out_dir,
                 seed=args.seed,
+                context_layout=args.context_layout,
+                stage_stride=args.stage_stride,
+                include_init_image=args.include_init_image,
             )
             schedule.append((idx % len(replicas), case.case_id, cfg.arm_name, out_dir, cmd))
 

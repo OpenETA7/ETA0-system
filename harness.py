@@ -17,6 +17,7 @@ from typing import Protocol
 
 from PIL import Image
 
+from prefix_context import CONTEXT_LAYOUTS, FourBlockContextSerializer
 from rollout_context import bind_observation_examples
 from tcp_overlay import CameraCalibration, RobotGeometry, render_tcp_overlay
 from visual_query import QUERY_NOTICE, QUERY_STAGES, query
@@ -129,6 +130,9 @@ def run(
     protocol_formatter=None,
     observation_writer=write_observation,
     query_backend=None,
+    context_layout="legacy",
+    stage_stride=6,
+    include_init_image=False,
 ):
     """Policy(messages) returns a complete chat-completions response.
 
@@ -151,6 +155,21 @@ def run(
         raise ValueError("create a fresh hierarchy per episode")
     if wall_time_s is not None and wall_time_s <= 0:
         raise ValueError("wall_time_s must be positive")
+    if context_layout not in CONTEXT_LAYOUTS:
+        raise ValueError(f"unsupported context_layout: {context_layout}")
+    if type(stage_stride) is not int or stage_stride < 1:
+        raise ValueError("stage_stride must be a positive integer")
+    serializer = (
+        FourBlockContextSerializer(
+            task=instruction,
+            layout=context_layout,
+            stage_stride=stage_stride,
+            include_init_image=include_init_image,
+            xml_mode=protocol_formatter is not None,
+        )
+        if context_layout != "legacy"
+        else None
+    )
     deadline = time.monotonic() + wall_time_s if wall_time_s is not None else float("inf")
 
     def out_of_time():
@@ -205,6 +224,10 @@ def run(
         )
         if hierarchy is not None:
             result["upper_calls"] = hierarchy.calls
+        if serializer is not None:
+            result["context_layout"] = context_layout
+            result["stage_stride"] = None if context_layout == "prefix_stable" else stage_stride
+            result["stage_rollovers"] = serializer.rollovers
         if budget:
             result.update(budget.metrics())
         if detail:
@@ -245,18 +268,19 @@ def run(
                 context, obs_message = observation_writer(observation, folder, instruction)
                 messages.append(obs_message)
                 observation_messages.append([len(messages) - 1])
-                # Evict image bytes only. Text and returned reasoning remain.
-                omitted_part = (
-                    protocol_formatter.format_omitted_image()
-                    if protocol_formatter is not None
-                    else text("[Older image omitted; text retained.]")
-                )
-                for group in observation_messages[:-keep_observations]:
-                    for index in group:
-                        messages[index]["content"] = [
-                            dict(omitted_part) if part["type"] == "image_url" else part
-                            for part in messages[index]["content"]
-                        ]
+                if serializer is None:
+                    # Legacy sliding-eviction path: evict image bytes after keep_observations.
+                    omitted_part = (
+                        protocol_formatter.format_omitted_image()
+                        if protocol_formatter is not None
+                        else text("[Older image omitted; text retained.]")
+                    )
+                    for group in observation_messages[:-keep_observations]:
+                        for index in group:
+                            messages[index]["content"] = [
+                                dict(omitted_part) if part["type"] == "image_url" else part
+                                for part in messages[index]["content"]
+                            ]
                 event("observation", context=context, folder=str(folder.name))
                 if on_observation is not None:
                     wrist_overlay_path = folder / "wrist_overlay.png"
@@ -301,6 +325,7 @@ def run(
                             hint=boundary_hint,
                             detail=decision.get("detail"),
                         )
+            hierarchy_guidance = None
             if hierarchy is not None:
                 from hierarchy import ControlStop, Frame
 
@@ -311,40 +336,65 @@ def run(
                 except ControlStop as stop:
                     return finish(stop.reason, stop.detail)
                 trigger = None
-                if guidance and getattr(hierarchy, "advisory_only", False):
-                    # Keep the action contract intact. Guidance lives only in this request.
-                    latest = messages[-1]
-                    inference = [
-                        *messages[:-1],
-                        dict(latest, content=[text(guidance), *latest["content"]]),
-                    ]
-                elif guidance:
-                    inference = [
-                        dict(role="system", content=messages[0]["content"] + "\n" + guidance),
-                        *messages[1:],
-                    ]
+                if guidance:
+                    hierarchy_guidance = guidance
+                    if serializer is None:
+                        if getattr(hierarchy, "advisory_only", False):
+                            # Keep the action contract intact. Guidance lives only in this request.
+                            latest = messages[-1]
+                            inference = [
+                                *messages[:-1],
+                                dict(latest, content=[text(guidance), *latest["content"]]),
+                            ]
+                        else:
+                            inference = [
+                                dict(
+                                    role="system",
+                                    content=messages[0]["content"] + "\n" + guidance,
+                                ),
+                                *messages[1:],
+                            ]
             if out_of_time():
                 return finish("wall_time_budget")
-            if boundary_hint:
-                latest = inference[-1]
-                inference = [
-                    *inference[:-1],
-                    dict(latest, content=[text(boundary_hint), *latest["content"]]),
-                ]
-            if attempt_context:
-                # Attach frozen examples only to the latest decision, inside tokenizer accounting.
-                latest = inference[-1]
-                inference = [
-                    *inference[:-1],
-                    dict(latest, content=[*attempt_context, *latest["content"]]),
-                ]
-            wire = (
-                context_compactor.prepare(inference)
-                if context_compactor is not None
-                else copy.deepcopy(inference)
-            )
-            if bind_observation_ids:
-                wire = bind_observation_examples(wire)
+            if serializer is not None:
+                tail_hints = [h for h in (hierarchy_guidance, boundary_hint) if h]
+                combined_hint = "\n\n".join(tail_hints) if tail_hints else None
+                wire, layout_meta = serializer.build_wire(
+                    messages,
+                    attempt_context=attempt_context,
+                    boundary_hint=combined_hint,
+                    bind_observation_ids=bind_observation_ids,
+                )
+                if layout_meta["rolled_over"]:
+                    event("context_stage_rollover", **layout_meta)
+                    if context_compactor is not None:
+                        context_compactor.memory = None
+                        context_compactor.cutoff = 1
+                        context_compactor.removed_indices.clear()
+                        context_compactor.stripped_reasoning_indices.clear()
+                if context_compactor is not None:
+                    wire = context_compactor.prepare(wire)
+            else:
+                if boundary_hint:
+                    latest = inference[-1]
+                    inference = [
+                        *inference[:-1],
+                        dict(latest, content=[text(boundary_hint), *latest["content"]]),
+                    ]
+                if attempt_context:
+                    # Attach frozen examples to the latest decision inside tokenizer accounting.
+                    latest = inference[-1]
+                    inference = [
+                        *inference[:-1],
+                        dict(latest, content=[*attempt_context, *latest["content"]]),
+                    ]
+                wire = (
+                    context_compactor.prepare(inference)
+                    if context_compactor is not None
+                    else copy.deepcopy(inference)
+                )
+                if bind_observation_ids:
+                    wire = bind_observation_examples(wire)
             response = policy(wire)
             calls += 1
             event("response", response=response)
