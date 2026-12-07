@@ -1,0 +1,74 @@
+# RoboDojo Event-Driven Dual-System Prototype
+
+A modular, APC-preserving dual-system prototype (`robodojo_dual/`) pairing a **System-2 frontier VLM supervisor** (XML `<tool_call>` protocol) with a **System-1 `ETA0-preview-27B-1204` executor** (native `<action><stage>...</stage>...</action>` XML protocol, `reasoning_effort="low"`) for RoboDojo manipulation tasks.
+
+## Why Event-Driven (Lessons from LIBERO & RoboDojo Wave 0–7)
+
+1. **No periodic in-loop micromanagement**: Calling a frontier VLM every 2–3 steps starves physical actions, triggers premature stop errors, and induces replanning oscillation. Here System-2 runs **only** on:
+   - **Turn 0**: Scene grounding, subgoal decomposition, arm assignment/lock, and calibrated RGB-D target anchoring.
+   - **Physical Milestones**: Post-grasp lift (`>= 45 mm`) and post-release lift (`>= 25 mm`) visual closed-loop verification.
+   - **Deterministic Stalls**: Repeated physical stops (`physical_contact_penetration_limit`, `ik_candidates_in_collision`, `ik_search_no_valid_solution`), repeated schema/guardrail rejections, spatial stagnation, or low-frequency gated heartbeat audits (`>= 7` macros, suppressed after recent intervention).
+2. **vLLM APC Prefix Caching Preserved**: `messages[0]["content"]` is 100% immutable across turns (and even across clean-session recovery handoffs). Dynamic supervisor guidance is injected as compact `<supervisor_directive>` XML into the latest user turn, and older image eviction runs in aligned 3-turn batches.
+3. **Zero-Physics Grounding & Surgical Override Hooks**:
+   - **Visual Grounding Anchor (`anchor_pixel` / `anchor_bbox`)**: Runs read-only calibrated RGB-D projection (`mark_point_query` / `bbox_query`) returning world-mm quantiles (`q10`/`q50`/`q90`) and `recommended_grasp_z_mm` directly into `<supervisor_directive>`.
+   - **Safe Retreat (`safe_retreat` / `reopen_and_retreat`)**: Deterministic checked vertical escape (`+50 mm`) when trapped in collision/penetration.
+   - **Return-to-Origin Gate**: Blocks premature `move_toward_start` until System-2 verifies placement (`target_verified=true`); optionally executes deterministic open → lift clear (`z >= 880 mm`) → `move_toward_start` (`enable_auto_return_to_origin_override=true`).
+4. **Built-in `ETA0-preview-27B-1204` H8.1 Hard Guardrails**:
+   - Strictly forbids `<stage>finish</stage>` (0 supervised examples in `1204`).
+   - Enforces `dz >= -40 mm` and forbids descending + `gripper=close` across both `move_to` and `motion_traj` (including segment 0 from current measured TCP).
+   - Rejects slanted descent/close/pixel-approach (`pitch_from_top_down_deg >= 20°`), unrequested single-arm switches, and mid-air opens after IK collision stops.
+   - Ready for continuous `gripper_openness` (`[0.0, 1.0]`) via `allow_continuous_gripper: true`.
+
+## Ablation Configurations
+
+| Config | Mode | Upper Calls | Key Mechanism |
+| --- | --- | --- | --- |
+| `robodojo_dual/configs/arm0_h81_single.json` | `single` | `0` | Pure System-1 `ETA0-1204` + H8.1 guardrails |
+| `robodojo_dual/configs/arm1_plan_and_ground.json` | `plan_and_ground` | `<= 3` | Turn-0 subgoal plan + RGB-D pixel/bbox grounding |
+| `robodojo_dual/configs/arm2_event_dual_hint.json` | `event_dual` | `<= 12` | Full event-driven QA + stall recovery + override hooks (in-place directive) |
+| `robodojo_dual/configs/arm3_event_dual_reset.json` | `event_dual` | `<= 12` | Full event-driven + non-amnesic clean-session handoff + auto return-to-origin |
+
+## Quick Start
+
+### 1. Local Calibrated Dry-Run (No GPU Required)
+
+```bash
+python -m robodojo_dual.cli --dry-run
+```
+
+### 2. Connecting to Live `ETA0-preview-27B-1204` + Frontier VLM + RoboDojo Adapter
+
+```python
+from robodojo_dual import DualSystemRunner, load_config
+from robodojo_dual.clients import LowerETA0Client, UpperVLMClient
+
+cfg = load_config("robodojo_dual/configs/arm2_event_dual_hint.json")
+
+lower = LowerETA0Client(
+    base_url="http://<eta0-vllm-host>/v1",
+    model="ETA0-preview-27B-1204",
+    reasoning_effort=cfg.lower_reasoning_effort,  # mandatory "low"
+)
+upper = UpperVLMClient(
+    base_url="https://<frontier-vlm-host>/v1",
+    model="<frontier-vlm-model>",
+    api_key="<api-key>",
+)
+
+result = DualSystemRunner(
+    benchmark=robodojo_adapter,  # any object implementing observe/validate_action/execute/success
+    lower_policy=lower,
+    upper_policy=upper,
+    config=cfg,
+    episode_id="general_pickup--run1",
+    instruction=instruction,
+    output_dir="./outputs/dual_run1",
+).run()
+```
+
+### 3. Running Tests
+
+```bash
+ruff check .
+pytest -q tests/test_robodojo_dual.py
+```

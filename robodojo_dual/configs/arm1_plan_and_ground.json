@@ -1,0 +1,20 @@
+{
+  "arm_name": "arm1_plan_and_ground",
+  "mode": "plan_and_ground",
+  "max_lower_calls": 80,
+  "max_upper_calls": 3,
+  "max_actions": 40,
+  "max_wall_seconds": 900.0,
+  "lower_reasoning_effort": "low",
+  "enable_turn0_plan": true,
+  "enable_milestone_qa": false,
+  "enable_stall_recovery": false,
+  "enable_visual_grounding_override": true,
+  "enable_safe_retreat_override": false,
+  "enable_return_to_origin_gate": false,
+  "heartbeat_interval_macros": 0,
+  "max_downward_step_mm": 40.0,
+  "forbid_close_while_descending": true,
+  "enforce_top_down_before_descent": true,
+  "enforce_single_arm_lock": true
+}
