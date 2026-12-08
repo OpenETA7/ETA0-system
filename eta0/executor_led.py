@@ -11,7 +11,7 @@ import time
 from collections import deque
 from contextlib import contextmanager
 
-from hierarchy import VisualAdvisor
+from eta0.hierarchy import VisualAdvisor
 
 PLAN = """You advise a robot that already solves short manipulation tasks independently.
 Give one brief plan with at most three outcome-level milestones. Preserve the user's object

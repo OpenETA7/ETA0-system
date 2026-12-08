@@ -14,8 +14,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from harness import text
-from request_harness import PROTOCOL, image_url
+from eta0.harness import text
+from eta0.request_harness import PROTOCOL, image_url
 
 EXPERIENCE_SCHEMA = "distilled-experience-v2"
 

@@ -14,11 +14,11 @@ import urllib.request
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
-from executor_led import EpisodeBudget, ExecutorLed
-from harness import run
-from libero_semantics import SemanticEpisode, use_libero_checkout
-from request_harness import DemoLibrary, InvalidPreparation, run_request
-from rollout_context import HistoryCompactor, bounded_cleanup
+from eta0.executor_led import EpisodeBudget, ExecutorLed
+from eta0.harness import run
+from eta0.libero_semantics import SemanticEpisode, use_libero_checkout
+from eta0.request_harness import DemoLibrary, InvalidPreparation, run_request
+from eta0.rollout_context import HistoryCompactor, bounded_cleanup
 
 UPPER_RETRIES = 4
 DEFAULT_MAX_MODEL_LEN = 262144
@@ -307,7 +307,7 @@ class RelayedUpper(ChatEndpoint):
         self.mailbox = Path(mailbox)
 
     def post(self, url, payload):
-        from preparation_relay import request_preparation
+        from eta0.preparation_relay import request_preparation
 
         return request_preparation(self.mailbox, payload, self.remaining)
 
@@ -709,7 +709,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     if args.libero_source_root:
         use_libero_checkout(args.libero_source_root, args.output)
-    from rollout_libero_minimal import ACTION_PROMPT, LiberoAdapter
+    from eta0.rollout_libero_minimal import ACTION_PROMPT, LiberoAdapter
 
     adapter = LiberoAdapter(
         args.task,
@@ -929,7 +929,7 @@ def main():
                 gate = RequestGate(args.gate, native_goal)
             skills_lib = None
             if args.skills_dir is not None:
-                from skill_cards import SkillLibrary
+                from eta0.skill_cards import SkillLibrary
 
                 skills_lib = SkillLibrary(args.skills_dir)
             try:
@@ -973,7 +973,7 @@ def main():
             print(json.dumps(result, ensure_ascii=False))
             return
         if args.mode == "research-v2":
-            from harness import write_observation
+            from eta0.harness import write_observation
             from research.controller import run_research_request
             from research.experience import DistilledExperienceLibrary, infer_skill_family
             from research.pragmatics import SlotOracle
@@ -1099,7 +1099,7 @@ def main():
             )
             release_audit = None
             if result.get("success") is True:
-                from physical_release_audit import run_mujoco_release_audit
+                from eta0.physical_release_audit import run_mujoco_release_audit
 
                 release_audit = run_mujoco_release_audit(adapter)
             result.update(

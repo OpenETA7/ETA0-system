@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from physical_release_audit import AUDIT_SCHEMA, run_mujoco_release_audit
+from eta0.physical_release_audit import AUDIT_SCHEMA, run_mujoco_release_audit
 from research.run_pilot import render_markdown, summarize_pilot
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

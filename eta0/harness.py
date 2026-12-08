@@ -17,10 +17,10 @@ from typing import Protocol
 
 from PIL import Image
 
-from prefix_context import CONTEXT_LAYOUTS, FourBlockContextSerializer
-from rollout_context import bind_observation_examples
-from tcp_overlay import CameraCalibration, RobotGeometry, render_tcp_overlay
-from visual_query import QUERY_NOTICE, QUERY_STAGES, query
+from eta0.prefix_context import CONTEXT_LAYOUTS, FourBlockContextSerializer
+from eta0.rollout_context import bind_observation_examples
+from eta0.tcp_overlay import CameraCalibration, RobotGeometry, render_tcp_overlay
+from eta0.visual_query import QUERY_NOTICE, QUERY_STAGES, query
 
 
 @dataclass
@@ -327,7 +327,7 @@ def run(
                         )
             hierarchy_guidance = None
             if hierarchy is not None:
-                from hierarchy import ControlStop, Frame
+                from eta0.hierarchy import ControlStop, Frame
 
                 try:
                     guidance = hierarchy.prepare(

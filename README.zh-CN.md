@@ -19,7 +19,7 @@ OpenETA 将从数字智能体（Digital Agent）到物理智能体（Physical Ag
 
 在这一范式下，当前 `main` 分支发布 **ETA0 System**——围绕开源 **ETA0-27B** 具身模型打造的轻量请求级工作台与推理运行时。27B 接收用户完整目标，在一轮内自主观察、规划、调用原生进度查询（`check_task_completion`）并执行连续动作；可选上层多模态模型仅在轮次边界介入，负责必要澄清、指令改写、轨迹示例或只读 Skill 卡片选择及失败轮后修订。原 Stage 2 通用多工具框架已完整归档至 [`harness-stage2`](https://github.com/OpenMOSS/OpenETA/tree/harness-stage2) 分支。
 
-[27B 模型部署（vLLM / DFlash2）](docs/serving.md) · [请求级运行与双系统对照](docs/request-harness.md) · [进度查询配对消融](docs/progress-query-ablation.md) · [旧版轮内监督策略](docs/executor-led.md) · [基座使用说明](README.base.md)
+[27B 模型部署（vLLM / DFlash2）](docs/serving.md) · [请求级运行与双系统对照](docs/request-harness.md) · [进度查询配对消融](docs/progress-query-ablation.md) · [旧版轮内监督策略](docs/executor-led.md) · [基座使用说明](docs/base-harness.md)
 
 ## 最新动态
 

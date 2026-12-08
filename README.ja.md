@@ -19,7 +19,7 @@ OpenETA は、デジタルエージェント（Digital Agent）から物理エ�
 
 このパラダイムに基づき、現在の `main` ブランチではオープンウェイトの具身モデル **ETA0-27B** を中心とした軽量ワークベンチ＆推論基盤 **ETA0 System** を提供します。ETA0-27B はユーザーの最終目標を受け取り、1 ラウンド内で自律的に観察・計画・ネイティブ進捗確認（`check_task_completion`）・連続アクション実行を行います。任意の上位マルチモーダルモデルはラウンド境界でのみ介入し、必要な確認質問、指示のグラウンディング、成功例や読み取り専用スキルカードの選択、および予算到達後の引き継ぎ改訂を担います。旧 Stage 2 マルチツール基盤は [`harness-stage2`](https://github.com/OpenMOSS/OpenETA/tree/harness-stage2) ブランチに保存されています。
 
-[27B モデル配備ガイド（vLLM / DFlash2）](docs/serving.md) · [リクエスト単位実行と対照評価](docs/request-harness.md) · [進捗クエリ対照アブレーション](docs/progress-query-ablation.md) · [旧版ラウンド内監督方式](docs/executor-led.md) · [ベースハーネス仕様](README.base.md)
+[27B モデル配備ガイド（vLLM / DFlash2）](docs/serving.md) · [リクエスト単位実行と対照評価](docs/request-harness.md) · [進捗クエリ対照アブレーション](docs/progress-query-ablation.md) · [旧版ラウンド内監督方式](docs/executor-led.md) · [ベースハーネス仕様](docs/base-harness.md)
 
 ## 最新情報（What's New）
 

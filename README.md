@@ -35,7 +35,7 @@ ambiguity, ground instructions, select a verified demonstration or read-only ski
 handoffs after budget exhaustion. The previous Stage 2 multi-tool harness is preserved on the
 [`harness-stage2`](https://github.com/OpenMOSS/OpenETA/tree/harness-stage2) branch.
 
-[27B Serving Guide (vLLM / DFlash2)](docs/serving.md) · [Request Harness & Paired Evaluation](docs/request-harness.md) · [Progress Query Ablation](docs/progress-query-ablation.md) · [Legacy Supervision Strategy](docs/executor-led.md) · [Base Harness Guide](README.base.md)
+[27B Serving Guide (vLLM / DFlash2)](docs/serving.md) · [Request Harness & Paired Evaluation](docs/request-harness.md) · [Progress Query Ablation](docs/progress-query-ablation.md) · [Legacy Supervision Strategy](docs/executor-led.md) · [Base Harness Guide](docs/base-harness.md)
 
 ## What's New
 

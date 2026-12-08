@@ -32,7 +32,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import Any
 
-from rollout_context import observation_ids
+from eta0.rollout_context import observation_ids
 
 CONTEXT_LAYOUTS = frozenset({"legacy", "prefix_stable", "stage_compact"})
 STAGE_SNAPSHOT_SCHEMA = "four-block-stage-snapshot-v1"

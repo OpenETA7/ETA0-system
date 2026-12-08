@@ -9,8 +9,9 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
+from eta0.harness import Observation, run
+from eta0.rollout_context import bind_observation_examples
 from examples.hierarchy_demo import TwoStageRobot
-from harness import Observation, run
 from research.config import RESEARCH_CONFIG_SCHEMA, ResearchConfig, load_research_config
 from research.controller import classify_route, parse_xml_tool_call, run_research_request
 from research.experience import (
@@ -29,7 +30,6 @@ from research.xml_tools import (
     parse_xml_action,
     write_xml_observation,
 )
-from rollout_context import bind_observation_examples
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PILOT_MANIFEST = REPO_ROOT / "research/manifests/pilot_libero20_v1.json"
@@ -796,7 +796,7 @@ def test_experience_v2_gripper_transitions_and_honesty_checks(tmp_path):
 
 def test_pose_only_stall_detector_when_completion_hidden():
     """When progress_access='hidden' (completion=None), pose-only stall detection must fire."""
-    from executor_led import StallDetector
+    from eta0.executor_led import StallDetector
 
     def _state(x: float, y: float = 0.0, z: float = 200.0, width: float = 80.0):
         return {
@@ -922,7 +922,7 @@ def test_pragmatic_prompts_enforce_minimal_rewrite_permutation_and_anti_mirror()
 
 def test_heartbeat_stall_detector_and_e2e_wide_loop_rescue(tmp_path):
     """P0.2: gated periodic_progress_heartbeat catches wide-loop wandering when completion=None."""
-    from executor_led import StallDetector
+    from eta0.executor_led import StallDetector
 
     def _moving_state(step: int):
         # Moves 60mm every step so spatial_stagnation and pose_revisit_loop never trigger.

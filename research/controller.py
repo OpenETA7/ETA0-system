@@ -10,10 +10,10 @@ import re
 import time
 from pathlib import Path
 
-from executor_led import EpisodeBudget, StallDetector
-from harness import parse_action, text
-from hierarchy import phrase
-from request_harness import (
+from eta0.executor_led import EpisodeBudget, StallDetector
+from eta0.harness import parse_action, text
+from eta0.hierarchy import phrase
+from eta0.request_harness import (
     PREPARATION_RETRIES,
     InvalidPreparation,
     PreparationFallback,

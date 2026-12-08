@@ -18,9 +18,9 @@ import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-import visual_query
-from harness import image_part, text
-from tcp_overlay import render_tcp_overlay
+from eta0 import visual_query
+from eta0.harness import image_part, text
+from eta0.tcp_overlay import render_tcp_overlay
 
 PROMPT_PATH_1204 = Path(__file__).resolve().parent / "prompts/eta0_1204_xml_system.txt"
 XML_REJECTION_NOTICE = (

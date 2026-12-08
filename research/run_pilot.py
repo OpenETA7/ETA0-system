@@ -51,7 +51,7 @@ def build_command(
 ) -> list[str]:
     cmd = [
         sim_python,
-        str(REPO_ROOT / "eta0_run.py"),
+        str(REPO_ROOT / "scripts/eta0_run.py"),
         "--mode",
         "research-v2",
         "--research-config",

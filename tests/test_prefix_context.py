@@ -10,14 +10,16 @@ import numpy as np
 import pytest
 from PIL import Image
 
-import harness
-from prefix_context import (
+from eta0 import harness
+from eta0.prefix_context import (
     STAGE_SNAPSHOT_SCHEMA,
     FourBlockContextSerializer,
     build_stage_snapshot,
     canonical_messages_sha256,
     partition_observation_groups,
 )
+from eta0.rollout_context import HistoryCompactor
+from eta0.tcp_overlay import CameraCalibration, RobotGeometry
 from research.config import ResearchConfig, load_research_config
 from research.run_pilot import build_command
 from research.xml_tools import (
@@ -27,8 +29,6 @@ from research.xml_tools import (
     parse_executor_xml_message,
     write_xml_observation,
 )
-from rollout_context import HistoryCompactor
-from tcp_overlay import CameraCalibration, RobotGeometry
 
 
 def _fake_image_part(tag: str) -> dict:
