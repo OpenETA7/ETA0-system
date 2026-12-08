@@ -612,3 +612,56 @@ def test_research_config_and_run_pilot_context_layout_options(tmp_path):
     assert "--context-layout" in cmd and "stage_compact" in cmd
     assert "--stage-stride" in cmd and "6" in cmd
     assert "--no-include-init-image" in cmd
+
+
+def test_chat_endpoint_usage_metrics_and_p2_context_ablation_configs():
+    import time
+
+    from eta0.run import ChatEndpoint
+    from research.config import load_research_config
+
+    ep = ChatEndpoint("http://127.0.0.1:8000/v1", "eta0-27b", "", time.monotonic() + 60)
+    replies = iter(
+        [
+            {
+                "choices": [{"finish_reason": "stop", "message": {"content": "ok1"}}],
+                "usage": {
+                    "prompt_tokens": 4000,
+                    "completion_tokens": 120,
+                    "prompt_tokens_details": {"cached_tokens": 2000},
+                },
+            },
+            {
+                "choices": [{"finish_reason": "stop", "message": {"content": "ok2"}}],
+                "usage": {
+                    "prompt_tokens": 6000,
+                    "completion_tokens": 80,
+                    "prompt_tokens_details": {"cached_tokens": 5000},
+                },
+            },
+        ]
+    )
+    ep.post = lambda url, payload: next(replies)
+    ep.chat([{"role": "user", "content": "a"}])
+    ep.chat([{"role": "user", "content": "b"}])
+    m = ep.usage_metrics()
+    assert m["usage_calls"] == 2
+    assert m["prompt_tokens_total"] == 10000
+    assert m["mean_prompt_tokens"] == 5000.0
+    assert m["max_prompt_tokens"] == 6000
+    assert m["completion_tokens_total"] == 200
+    assert m["cached_tokens_total"] == 7000
+    assert m["kv_cache_hit_rate"] == 0.7
+
+    cfg_dir = Path(__file__).resolve().parents[1] / "research/configs"
+    expected = {
+        "p2_arm2b_legacy_1204_xml.json": "legacy",
+        "p2_arm2b_prefix_stable_1204_xml.json": "prefix_stable",
+        "p2_arm2b_stage_compact_k6_1204_xml.json": "stage_compact",
+    }
+    for fname, layout in expected.items():
+        cfg = load_research_config(cfg_dir / fname)
+        assert cfg.context_layout == layout
+        assert cfg.routing_mode == "ambiguity_only"
+        assert cfg.stall_heartbeat_interval == 42
+

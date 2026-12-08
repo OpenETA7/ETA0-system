@@ -122,6 +122,30 @@ class ChatEndpoint:
         self.tokenize_supported = True
         self.chat_calls = 0
         self.chat_seconds = 0.0
+        self.usage_calls = 0
+        self.prompt_tokens_total = 0
+        self.max_prompt_tokens = 0
+        self.completion_tokens_total = 0
+        self.cached_tokens_total = 0
+        self.cached_usage_calls = 0
+
+    def usage_metrics(self):
+        return {
+            "usage_calls": self.usage_calls,
+            "prompt_tokens_total": self.prompt_tokens_total,
+            "mean_prompt_tokens": (
+                round(self.prompt_tokens_total / self.usage_calls, 1) if self.usage_calls else None
+            ),
+            "max_prompt_tokens": self.max_prompt_tokens if self.usage_calls else None,
+            "completion_tokens_total": self.completion_tokens_total,
+            "cached_tokens_total": self.cached_tokens_total,
+            "cached_usage_calls": self.cached_usage_calls,
+            "kv_cache_hit_rate": (
+                round(self.cached_tokens_total / self.prompt_tokens_total, 4)
+                if (self.cached_usage_calls and self.prompt_tokens_total > 0)
+                else None
+            ),
+        }
 
     def remaining(self):
         deadline = self.deadline() if callable(self.deadline) else self.deadline
@@ -255,6 +279,26 @@ class ChatEndpoint:
                 raise InvalidPreparation("invalid_response")
             if reply["model"] not in self.allowed_models:
                 raise ValueError("upper endpoint returned a model outside the configured allowlist")
+        usage = reply.get("usage") if isinstance(reply, dict) else None
+        if isinstance(usage, dict):
+            pt = usage.get("prompt_tokens")
+            ct = usage.get("completion_tokens")
+            if isinstance(pt, int) and pt >= 0:
+                self.usage_calls += 1
+                self.prompt_tokens_total += pt
+                if pt > self.max_prompt_tokens:
+                    self.max_prompt_tokens = pt
+            if isinstance(ct, int) and ct >= 0:
+                self.completion_tokens_total += ct
+            details = usage.get("prompt_tokens_details")
+            cached = (
+                details.get("cached_tokens")
+                if isinstance(details, dict)
+                else usage.get("cached_tokens")
+            )
+            if isinstance(cached, int) and cached >= 0:
+                self.cached_usage_calls += 1
+                self.cached_tokens_total += cached
         return reply
 
     def count(self, messages):
@@ -1105,6 +1149,7 @@ def main():
             result.update(
                 lower_chat_calls=lower.chat_calls,
                 lower_chat_s=lower.chat_seconds,
+                lower_usage=lower.usage_metrics(),
                 upper_calls=upper.chat_calls if upper else 0,
                 episode_wall_s=time.monotonic() - budget.start,
                 oracle_summary=oracle.summary() if oracle else None,
