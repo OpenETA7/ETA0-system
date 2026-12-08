@@ -1097,12 +1097,18 @@ def main():
                 lower_call_counter=lambda: lower.chat_calls,
                 progress_access=effective_progress_access,
             )
+            release_audit = None
+            if result.get("success") is True:
+                from physical_release_audit import run_mujoco_release_audit
+
+                release_audit = run_mujoco_release_audit(adapter)
             result.update(
                 lower_chat_calls=lower.chat_calls,
                 lower_chat_s=lower.chat_seconds,
                 upper_calls=upper.chat_calls if upper else 0,
                 episode_wall_s=time.monotonic() - budget.start,
                 oracle_summary=oracle.summary() if oracle else None,
+                release_audit=release_audit,
             )
             (request_dir / "RESULT.json").write_text(
                 json.dumps(result, indent=2, ensure_ascii=False) + "\n"

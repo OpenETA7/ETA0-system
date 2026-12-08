@@ -119,12 +119,30 @@ def summarize_pilot(output_root: Path, manifest_path: Path, arm_configs: list[Pa
             and isinstance(r["arms"][arm].get("oracle_summary"), dict)
             and r["arms"][arm]["oracle_summary"].get("all_required_resolved")
         )
+        strict_audited = sum(
+            1
+            for s in scored
+            if isinstance(s.get("release_audit"), dict)
+            and s["release_audit"].get("status") == "audited"
+        )
+        strict_passes = sum(
+            1
+            for s in scored
+            if s["success"]
+            and isinstance(s.get("release_audit"), dict)
+            and s["release_audit"].get("strict_release_pass") is True
+        )
         by_arm[arm] = {
             "completed": len(scored),
             "total_cases": len(rows),
             "successes": sum(1 for s in scored if s["success"]),
             "success_rate": (
                 round(sum(1 for s in scored if s["success"]) / len(scored), 4) if scored else None
+            ),
+            "strict_release_audited": strict_audited,
+            "strict_release_passes": strict_passes,
+            "strict_release_rate": (
+                round(strict_passes / len(scored), 4) if (scored and strict_audited > 0) else None
             ),
             "mean_actions": round(mean(s["actions"] for s in scored), 2) if scored else None,
             "mean_elapsed_s": round(mean(s["elapsed_s"] for s in scored), 1) if scored else None,
@@ -148,19 +166,24 @@ def render_markdown(report: dict) -> str:
         f"- Manifest SHA-256: `{report['manifest_sha256'][:16]}`",
         "",
         (
-            "| Arm | 已完成 | 原生成功 | 成功率 | 平均动作 | 平均总秒数 | "
+            "| Arm | 已完成 | 原生成功 | 成功率 | 严格释放 | 平均动作 | 平均总秒数 | "
             "上层总调用 | 救援次数 | 歧义槽解析 | 无歧义误问 |"
         ),
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for arm in report["arms"]:
         s = report["summary"][arm]
         sr = f"{s['success_rate'] * 100:.1f}%" if s["success_rate"] is not None else "—"
+        strict_cell = (
+            f"{s['strict_release_passes']}/{s['strict_release_audited']}"
+            if s.get("strict_release_audited", 0) > 0
+            else "—"
+        )
         acts = f"{s['mean_actions']:.1f}" if s["mean_actions"] is not None else "—"
         sec = f"{s['mean_elapsed_s']:.1f}" if s["mean_elapsed_s"] is not None else "—"
         lines.append(
             f"| {arm} | {s['completed']}/{s['total_cases']} | {s['successes']} | {sr} | "
-            f"{acts} | {sec} | {s['total_upper_calls']} | {s['total_rescues']} | "
+            f"{strict_cell} | {acts} | {sec} | {s['total_upper_calls']} | {s['total_rescues']} | "
             f"{s['ambiguous_slots_resolved']} | {s['unambiguous_over_clarifications']} |"
         )
     return "\n".join(lines) + "\n"

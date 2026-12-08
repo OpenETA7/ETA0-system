@@ -26,20 +26,44 @@ from research.xml_tools import feedback_xml, parse_xml_tool_call
 PRAGMATIC_BRIEF_JSON = """Prepare one complete robot task before autonomous execution.
 The original user goal and any user clarification answers are authoritative.
 Preserve object identities, spatial relations, ordering, and end state.
-Only add concise visible distinguishing cues from the live images when needed.
+Style: write one concise canonical English imperative instruction (about 8-18 words,
+e.g. "pick up the red cup next to the box and place it on the tray").
+Do NOT pad unambiguous targets with verbose appearance details (colors, materials,
+or surface/burner sub-details).
 If the goal is already clear and unambiguous in English, keep its wording unchanged
 and do NOT ask a question.
-Only return {"question":"..."} if genuinely missing user intent prevents uniquely
-identifying the target object or destination among visible candidates.
+CRITICAL: Camera image left/right may be reversed relative to the robot base reference frame.
+Never invent image left/right directions; only preserve left/right wording if explicitly stated
+by the user or confirmed in clarification answers. Otherwise distinguish objects by visible
+appearance or landmark proximity.
+Only return {"question":"..."} if genuinely missing user intent prevents a unique specification:
+1. Multiple visible objects match the requested object (ask which one using visible landmarks).
+2. Multiple parts of a single fixture match (e.g., top/middle/bottom drawer — ask which part).
+3. Multiple objects must be assigned to multiple destinations with ambiguous pairing
+   (e.g., "put each cup onto a coaster" when >=2 distinct items and >=2 destinations exist —
+   ask which object goes onto which destination; never guess a pairing or invent unseen objects).
 Never give a low-level action sequence, assume grasp/contact, or invent a demonstration.
 Return ONLY the requested JSON object."""
 
 PRAGMATIC_BRIEF_XML = """Prepare one complete robot task before autonomous execution.
 The original user goal and any user clarification answers are authoritative.
 Preserve object identities, spatial relations, ordering, and end state.
-Only add concise visible distinguishing cues from the live images when needed.
+Style: write one concise canonical English imperative instruction (about 8-18 words,
+e.g. "pick up the red cup next to the box and place it on the tray").
+Do NOT pad unambiguous targets with verbose appearance details (colors, materials,
+or surface/burner sub-details).
 If the goal is already clear and unambiguous in English, keep its wording unchanged
 and do NOT ask a question.
+CRITICAL: Camera image left/right may be reversed relative to the robot base reference frame.
+Never invent image left/right directions; only preserve left/right wording if explicitly stated
+by the user or confirmed in clarification answers. Otherwise distinguish objects by visible
+appearance or landmark proximity.
+Invoke ask_clarification ONLY if genuinely missing user intent prevents a unique specification:
+1. Multiple visible objects match the requested object (ask which one using visible landmarks).
+2. Multiple parts of a single fixture match (e.g., top/middle/bottom drawer — ask which part).
+3. Multiple objects must be assigned to multiple destinations with ambiguous pairing
+   (e.g., "put each cup onto a coaster" when >=2 distinct items and >=2 destinations exist —
+   ask which object goes onto which destination; never guess a pairing or invent unseen objects).
 Never give a low-level action sequence, assume grasp/contact, or invent a demonstration.
 Invoke exactly ONE XML tool call using <tool_call><function=...>...</function></tool_call>."""
 
@@ -209,7 +233,7 @@ def prepare_pragmatic(
     """Run bounded request-boundary pragmatic grounding & optional experience selection."""
     fields = {}
     if rewrite:
-        fields["instruction"] = "one complete visually grounded English execution goal"
+        fields["instruction"] = "one concise canonical English robot instruction (about 8-18 words)"
     if experience_candidates:
         fields["experience_id"] = "one listed experience card id, or none"
     if not fields:
@@ -225,7 +249,8 @@ def prepare_pragmatic(
         )
         if clarify:
             prompt += (
-                "\nTool 2 (ONLY if user intent is genuinely ambiguous among visible candidates):"
+                "\nTool 2 (ONLY if user intent is genuinely ambiguous among visible candidates, "
+                "fixture parts, or object-to-destination pairings):"
                 "\n<tool_call>\n<function=ask_clarification>\n"
                 "<parameter=question>\none specific disambiguating question\n</parameter>\n"
                 "</function>\n</tool_call>"
@@ -237,6 +262,7 @@ def prepare_pragmatic(
         if clarify:
             prompt += (
                 "\nOnly if user intent is genuinely ambiguous among visible candidates, "
+                "fixture parts, or object-to-destination pairings, "
                 'you may instead return {"question":"one specific disambiguating question"}.'
             )
     if frame_dir is not None:
@@ -626,6 +652,7 @@ def run_research_request(
                     tracking_mm=config.stall_tracking_mm,
                     tracking_count=config.stall_tracking_count,
                     allow_pose_only_stall=(progress_access != "default"),
+                    heartbeat_interval=config.stall_heartbeat_interval,
                 )
                 if config.rescue_mode != "off"
                 else None

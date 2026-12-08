@@ -908,3 +908,155 @@ def test_xml_hidden_progress_spatial_stagnation_triggers_rescue(tmp_path, rescue
     else:
         assert result["session_count"] == 1
 
+
+def test_pragmatic_prompts_enforce_minimal_rewrite_permutation_and_anti_mirror():
+    from research.controller import PRAGMATIC_BRIEF_JSON, PRAGMATIC_BRIEF_XML
+
+    for brief in (PRAGMATIC_BRIEF_JSON, PRAGMATIC_BRIEF_XML):
+        assert "8-18 words" in brief
+        assert "Camera image left/right may be reversed" in brief
+        assert "Never invent image left/right" in brief
+        assert "ambiguous pairing" in brief
+        assert "Multiple parts of a single fixture" in brief
+
+
+def test_heartbeat_stall_detector_and_e2e_wide_loop_rescue(tmp_path):
+    """P0.2: gated periodic_progress_heartbeat catches wide-loop wandering when completion=None."""
+    from executor_led import StallDetector
+
+    def _moving_state(step: int):
+        # Moves 60mm every step so spatial_stagnation and pose_revisit_loop never trigger.
+        return {
+            "eef_pose_base": {
+                "position_mm": [step * 60.0, 0.0, 200.0],
+                "rotation_vector_deg": [0.0, 0.0, 0.0],
+            },
+            "gripper_open_width_mm": 80.0,
+        }
+
+    ok_fb = {"termination": "path_complete", "executed_ticks": 10}
+
+    # 1. Default heartbeat_interval=0 remains silent.
+    default_det = StallDetector(allow_pose_only_stall=True)
+    for step in range(40):
+        assert default_det.observe("execution", ok_fb, None, _moving_state(step)) is None
+
+    # 2. heartbeat_interval=5 fires at step 5 and step 10 (0 false positives on steps 1..4).
+    hb = StallDetector(allow_pose_only_stall=True, heartbeat_interval=5)
+    hits = [hb.observe("execution", ok_fb, None, _moving_state(s)) for s in range(1, 11)]
+    assert hits == [
+        None,
+        None,
+        None,
+        None,
+        "periodic_progress_heartbeat",
+        None,
+        None,
+        None,
+        None,
+        "periodic_progress_heartbeat",
+    ]
+
+    # 3. Does NOT fire when native completion conditions are visible (current is not None).
+    known_completion = {
+        "status": "checked",
+        "feedback": {
+            "conditions": [{"requirement_id": "req_1", "satisfied_in_last_evaluation": False}]
+        },
+    }
+    hb_visible = StallDetector(allow_pose_only_stall=False, heartbeat_interval=4)
+    for step in range(10):
+        assert hb_visible.observe("execution", ok_fb, known_completion, _moving_state(step)) is None
+
+    # 4. Resets heartbeat counter if another stall fires first.
+    hb_reset = StallDetector(failures=2, allow_pose_only_stall=True, heartbeat_interval=4)
+    fail_fb = {"termination": "tracking_lag_reobserve", "executed_ticks": 2, "interrupted": True}
+    assert hb_reset.observe("execution", ok_fb, None, _moving_state(1)) is None
+    assert hb_reset.observe("execution", fail_fb, None, _moving_state(2)) is None
+    assert hb_reset.observe("execution", fail_fb, None, _moving_state(3)) == "consecutive_failures"
+    # Counter reset -> next 3 normal steps must NOT fire heartbeat yet; 4th fires.
+    assert hb_reset.observe("execution", ok_fb, None, _moving_state(4)) is None
+    assert hb_reset.observe("execution", ok_fb, None, _moving_state(5)) is None
+    assert hb_reset.observe("execution", ok_fb, None, _moving_state(6)) is None
+    hb_hit = hb_reset.observe("execution", ok_fb, None, _moving_state(7))
+    assert hb_hit == "periodic_progress_heartbeat"
+
+    # 5. Config validation + 1204 XML arm2 configs carry heartbeat_interval=26.
+    with pytest.raises(ValueError, match="stall_heartbeat_interval"):
+        ResearchConfig(stall_heartbeat_interval=-1)
+    cfg_2b = load_research_config(CONFIGS_DIR / "arm2b_rescue_reset_1204_xml.json")
+    cfg_2a = load_research_config(CONFIGS_DIR / "arm2a_rescue_hint_only_1204_xml.json")
+    assert cfg_2b.stall_heartbeat_interval == 26
+    assert cfg_2a.stall_heartbeat_interval == 26
+
+    # 6. End-to-end wide-loop wandering triggers periodic_progress_heartbeat rescue.
+    class MovingMockAdapter(MockPhysicalAdapter):
+        def observe(self) -> Observation:
+            obs = _dummy_observation(self.step)
+            obs.state["eef_pose_base"]["position_mm"] = [self.step * 60.0, 0.0, 200.0]
+            return obs
+
+    adapter = MovingMockAdapter(succeed_on_action=7)
+    upper_calls = []
+
+    def mock_upper(messages, *, deadline, max_tokens):
+        upper_calls.append(messages)
+        return _xml_reply(
+            "<tool_call>\n<function=rescue_handoff>\n"
+            "<parameter=diagnosis>\nArm is wandering across the table.\n</parameter>\n"
+            "<parameter=guidance>\nReturn directly to the second moka pot.\n</parameter>\n"
+            "<parameter=uncertainty>\nGrasp state unverified from RGB.\n</parameter>\n"
+            "</function>\n</tool_call>"
+        )
+
+    def execute_session(
+        path, budget, rem_actions, rem_calls, obs, instruction, context, session_num, on_step
+    ):
+        def policy(messages):
+            obs_id = adapter.observe().robot.observation_id
+            return _chat_reply({"stage": "move_to", "observation_id": obs_id})
+
+        return run(
+            adapter,
+            policy,
+            instruction=instruction,
+            action_prompt="Test prompt",
+            output_dir=path,
+            max_calls=rem_calls,
+            max_actions=rem_actions,
+            initial_observation=obs,
+            attempt_context=context,
+            budget=budget,
+            progress_access="hidden",
+            on_step_boundary=on_step,
+        )
+
+    cfg = ResearchConfig(
+        arm_name="xml_heartbeat_reset",
+        routing_mode="always_direct",
+        executor_protocol="xml_action",
+        clarify=False,
+        rewrite=False,
+        rescue_mode="hint_and_reset",
+        max_rescues=1,
+        stall_heartbeat_interval=5,
+        total_max_actions=10,
+        total_max_calls=30,
+        max_sessions=3,
+    )
+    result = run_research_request(
+        adapter,
+        goal="put both moka pots on the stove",
+        output=tmp_path / "heartbeat_reset",
+        execute_session=execute_session,
+        config=cfg,
+        chat=mock_upper,
+        progress_access="hidden",
+    )
+    assert result["success"] is True
+    assert result["rescues_used"] == 1
+    assert len(upper_calls) == 1
+    assert result["stall_triggers"][0]["stall_reason"] == "periodic_progress_heartbeat"
+    assert result["session_count"] == 2
+
+

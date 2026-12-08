@@ -13,6 +13,7 @@
   "stall_plateau": 8,
   "stall_tracking_mm": 30,
   "stall_tracking_count": 3,
+  "stall_heartbeat_interval": 26,
   "experience_mode": "off",
   "total_wall_seconds": 2700,
   "total_max_actions": 120,

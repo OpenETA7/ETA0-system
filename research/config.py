@@ -35,6 +35,7 @@ ALLOWED_FIELDS = frozenset(
         "stall_plateau",
         "stall_tracking_mm",
         "stall_tracking_count",
+        "stall_heartbeat_interval",
         "experience_mode",
         "experience_split_policy",
         "experience_library",
@@ -67,6 +68,7 @@ class ResearchConfig:
     stall_plateau: int = 8
     stall_tracking_mm: int = 30
     stall_tracking_count: int = 3
+    stall_heartbeat_interval: int = 0
     experience_mode: str = "off"
     experience_split_policy: str = "cross_family"
     experience_library: str | None = None
@@ -116,6 +118,8 @@ class ResearchConfig:
         ):
             if getattr(self, field_name) < 1:
                 raise ValueError(f"{field_name} must be >= 1")
+        if type(self.stall_heartbeat_interval) is not int or self.stall_heartbeat_interval < 0:
+            raise ValueError("stall_heartbeat_interval must be a non-negative integer")
         if self.total_wall_seconds <= 0 or self.upper_wall_seconds < 0:
             raise ValueError("invalid wall-clock budget")
 

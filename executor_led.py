@@ -144,6 +144,7 @@ class StallDetector:
         stagnation_window=6,
         stagnation_radius_mm=15.0,
         stagnation_gripper_mm=4.0,
+        heartbeat_interval=0,
     ):
         if min(failures, plateau) < 1:
             raise ValueError("stall thresholds must be positive")
@@ -153,16 +154,20 @@ class StallDetector:
             raise ValueError("invalid tracking thresholds")
         if stagnation_window < 2 or stagnation_radius_mm <= 0 or stagnation_gripper_mm <= 0:
             raise ValueError("invalid stagnation thresholds")
+        if type(heartbeat_interval) is not int or heartbeat_interval < 0:
+            raise ValueError("invalid heartbeat_interval")
         self.tracking_mm, self.tracking_count = tracking_mm, tracking_count
         self.allow_pose_only_stall = bool(allow_pose_only_stall)
         self.stagnation_window = int(stagnation_window)
         self.stagnation_radius_mm = float(stagnation_radius_mm)
         self.stagnation_gripper_mm = float(stagnation_gripper_mm)
+        self.heartbeat_interval = int(heartbeat_interval)
         self.poses = deque(maxlen=3 * plateau)
         self.pose_only_poses = deque(maxlen=3 * plateau)
         self.pose_only_steps = 0
         self.tracking_errors = deque(maxlen=self.tracking_window)
         self.actions_since_progress = 0
+        self.actions_since_stall_or_progress = 0
         self.tracking_latched = False
         self.previous = None
         self.latched = False
@@ -233,6 +238,7 @@ class StallDetector:
         failed = kind != "execution" or bool(feedback.get("interrupted") or feedback.get("error"))
         revisited = tracking = False
         pose_only_reason = None
+        current = None
         if kind == "execution":
             failed |= feedback.get("termination") == "tracking_lag_reobserve"
             failed |= feedback.get("executed_ticks") == 0
@@ -252,6 +258,10 @@ class StallDetector:
             gained = (
                 current is not None and self.previous is not None and bool(current - self.previous)
             )
+            if gained:
+                self.actions_since_stall_or_progress = 0
+            else:
+                self.actions_since_stall_or_progress += 1
             tracking = self.persistent_tracking_error(feedback, gained)
             if current is None or self.previous is None:
                 self.flat = 0
@@ -296,6 +306,7 @@ class StallDetector:
         )
         if reason and not self.latched:
             self.latched = True
+            self.actions_since_stall_or_progress = 0
             if tracking:
                 self.tracking_latched = True
             if self.allow_pose_only_stall:
@@ -304,15 +315,28 @@ class StallDetector:
             return reason
         if tracking:
             self.tracking_latched = True
+            self.actions_since_stall_or_progress = 0
             if self.allow_pose_only_stall:
                 self.pose_only_steps = 0
                 self.pose_only_poses.clear()
             return "repeated_tracking_error"
         if pose_only_reason:
             # Reset window immediately after emitting so recovery gets a clean fresh horizon.
+            self.actions_since_stall_or_progress = 0
             self.pose_only_steps = 0
             self.pose_only_poses.clear()
             return pose_only_reason
+        if (
+            kind == "execution"
+            and self.heartbeat_interval > 0
+            and current is None
+            and self.actions_since_stall_or_progress >= self.heartbeat_interval
+        ):
+            self.actions_since_stall_or_progress = 0
+            if self.allow_pose_only_stall:
+                self.pose_only_steps = 0
+                self.pose_only_poses.clear()
+            return "periodic_progress_heartbeat"
         return None
 
 
