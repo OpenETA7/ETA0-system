@@ -1,7 +1,7 @@
 {
   "schema_version": "research-v2-config-v1",
   "arm_name": "arm1_selective_prepare_1204_xml",
-  "routing_mode": "selective_fast_path",
+  "routing_mode": "ambiguity_only",
   "upper_protocol": "xml",
   "executor_protocol": "xml_action",
   "clarify": true,

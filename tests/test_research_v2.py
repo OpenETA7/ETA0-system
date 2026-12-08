@@ -981,13 +981,15 @@ def test_heartbeat_stall_detector_and_e2e_wide_loop_rescue(tmp_path):
     hb_hit = hb_reset.observe("execution", ok_fb, None, _moving_state(7))
     assert hb_hit == "periodic_progress_heartbeat"
 
-    # 5. Config validation + 1204 XML arm2 configs carry heartbeat_interval=26.
+    # 5. Config validation + 1204 XML arm2 configs carry ambiguity_only + heartbeat_interval=42.
     with pytest.raises(ValueError, match="stall_heartbeat_interval"):
         ResearchConfig(stall_heartbeat_interval=-1)
     cfg_2b = load_research_config(CONFIGS_DIR / "arm2b_rescue_reset_1204_xml.json")
     cfg_2a = load_research_config(CONFIGS_DIR / "arm2a_rescue_hint_only_1204_xml.json")
-    assert cfg_2b.stall_heartbeat_interval == 26
-    assert cfg_2a.stall_heartbeat_interval == 26
+    assert cfg_2b.stall_heartbeat_interval == 42
+    assert cfg_2a.stall_heartbeat_interval == 42
+    assert cfg_2b.routing_mode == "ambiguity_only"
+    assert cfg_2a.routing_mode == "ambiguity_only"
 
     # 6. End-to-end wide-loop wandering triggers periodic_progress_heartbeat rescue.
     class MovingMockAdapter(MockPhysicalAdapter):
@@ -1092,14 +1094,19 @@ def test_p1_libero_pragmatics_v2_48_manifest_integrity_pairing_and_routing():
         assert oracle.summary()["all_required_resolved"] is True
         assert oracle.summary()["over_clarification"] is False
 
-    # Routing split: 22 upper_prepare (12 amb + 10 xling/colloq) and 26 direct_pass_through.
+    # Routing: 22 upper_prepare (selective_fast_path); 12 ambiguous-only (ambiguity_only).
     upper_cats = {"ambiguous", "cross_lingual_zh", "cross_lingual_ja", "colloquial_indirect"}
     for case in v2.cases.values():
-        route = classify_route(case.user_prompt)
+        route = classify_route(case.user_prompt, routing_mode="selective_fast_path")
         if case.category in upper_cats:
             assert route["route"] == "upper_prepare", (case.case_id, route)
         else:
             assert route["route"] == "direct_pass_through", (case.case_id, route)
+        amb_route = classify_route(case.user_prompt, routing_mode="ambiguity_only")
+        if case.category == "ambiguous":
+            assert amb_route["route"] == "upper_prepare", (case.case_id, amb_route)
+        else:
+            assert amb_route["route"] == "direct_pass_through", (case.case_id, amb_route)
 
 
 

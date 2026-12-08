@@ -9,7 +9,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 RESEARCH_CONFIG_SCHEMA = "research-v2-config-v1"
-ROUTING_MODES = frozenset({"always_direct", "selective_fast_path", "always_upper"})
+ROUTING_MODES = frozenset(
+    {"always_direct", "ambiguity_only", "selective_fast_path", "always_upper"}
+)
 RESCUE_MODES = frozenset({"off", "detect_only", "hint_only", "hint_and_reset"})
 EXPERIENCE_MODES = frozenset({"off", "text_only", "one_keyframe"})
 EXPERIENCE_SPLIT_POLICIES = frozenset({"cross_task", "cross_family"})

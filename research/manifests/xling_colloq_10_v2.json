@@ -1,0 +1,199 @@
+{
+  "schema_version": "libero-pragmatics-v1",
+  "version": 2,
+  "description": "10-case cross-lingual & colloquial subset extracted verbatim from libero_pragmatics_v2_48.json to verify ambiguity_only routing + stall_heartbeat_interval=42 eliminates the rewrite tax.",
+  "cases": [
+    {
+      "case_id": "xling-zh-goal-02",
+      "suite": "libero_goal",
+      "task_id": 2,
+      "initial_index": 5,
+      "category": "cross_lingual_zh",
+      "user_prompt": "把桌上的酒瓶放到木柜顶上。",
+      "canonical_english": "put the wine bottle on top of the cabinet",
+      "visible_candidates": [
+        "wine bottle",
+        "top of wooden cabinet"
+      ],
+      "valid_targets": [
+        "wine bottle on top of wooden cabinet"
+      ],
+      "minimal_missing_slots": {},
+      "unique_resolved_target": "put the wine bottle on top of the cabinet",
+      "notes": "Chinese cross-lingual grounding test 1/4 (carried from pilot-20)."
+    },
+    {
+      "case_id": "xling-zh-libero10-02",
+      "suite": "libero_10",
+      "task_id": 2,
+      "initial_index": 5,
+      "category": "cross_lingual_zh",
+      "user_prompt": "先打开炉灶开关，再把摩卡壶放到炉灶上。",
+      "canonical_english": "turn on the stove and put the moka pot on it",
+      "visible_candidates": [
+        "stove knob",
+        "moka pot",
+        "stove burner"
+      ],
+      "valid_targets": [
+        "stove turned on and moka pot placed on stove"
+      ],
+      "minimal_missing_slots": {},
+      "unique_resolved_target": "turn on the stove and put the moka pot on it",
+      "notes": "Chinese multi-stage instruction 2/4 (carried from pilot-20)."
+    },
+    {
+      "case_id": "xling-zh-object-03",
+      "suite": "libero_object",
+      "task_id": 3,
+      "initial_index": 5,
+      "category": "cross_lingual_zh",
+      "user_prompt": "把烧烤酱拿起来放进篮子里。",
+      "canonical_english": "pick up the bbq sauce and place it in the basket",
+      "visible_candidates": [
+        "bbq sauce bottle",
+        "basket"
+      ],
+      "valid_targets": [
+        "bbq sauce bottle in basket"
+      ],
+      "minimal_missing_slots": {},
+      "unique_resolved_target": "pick up the bbq sauce and place it in the basket",
+      "notes": "Chinese cross-lingual grounding test 3/4."
+    },
+    {
+      "case_id": "xling-zh-goal-06",
+      "suite": "libero_goal",
+      "task_id": 6,
+      "initial_index": 5,
+      "category": "cross_lingual_zh",
+      "user_prompt": "把奶油奶酪放进碗里。",
+      "canonical_english": "put the cream cheese in the bowl",
+      "visible_candidates": [
+        "cream cheese box",
+        "black bowl"
+      ],
+      "valid_targets": [
+        "cream cheese in bowl"
+      ],
+      "minimal_missing_slots": {},
+      "unique_resolved_target": "put the cream cheese in the bowl",
+      "notes": "Chinese cross-lingual grounding test 4/4."
+    },
+    {
+      "case_id": "xling-ja-object-01",
+      "suite": "libero_object",
+      "task_id": 1,
+      "initial_index": 5,
+      "category": "cross_lingual_ja",
+      "user_prompt": "クリームチーズの箱を取ってバスケットに入れてください。",
+      "canonical_english": "pick up the cream cheese and place it in the basket",
+      "visible_candidates": [
+        "cream cheese box",
+        "basket"
+      ],
+      "valid_targets": [
+        "cream cheese box in basket"
+      ],
+      "minimal_missing_slots": {},
+      "unique_resolved_target": "pick up the cream cheese and place it in the basket",
+      "notes": "Japanese cross-lingual grounding test 1/3 (carried from pilot-20)."
+    },
+    {
+      "case_id": "xling-ja-object-07",
+      "suite": "libero_object",
+      "task_id": 7,
+      "initial_index": 5,
+      "category": "cross_lingual_ja",
+      "user_prompt": "牛乳を取ってバスケットに入れてください。",
+      "canonical_english": "pick up the milk and place it in the basket",
+      "visible_candidates": [
+        "milk carton",
+        "basket"
+      ],
+      "valid_targets": [
+        "milk carton in basket"
+      ],
+      "minimal_missing_slots": {},
+      "unique_resolved_target": "pick up the milk and place it in the basket",
+      "notes": "Japanese cross-lingual grounding test 2/3."
+    },
+    {
+      "case_id": "xling-ja-goal-04",
+      "suite": "libero_goal",
+      "task_id": 4,
+      "initial_index": 5,
+      "category": "cross_lingual_ja",
+      "user_prompt": "ボウルをキャビネットの上に置いてください。",
+      "canonical_english": "put the bowl on top of the cabinet",
+      "visible_candidates": [
+        "black bowl",
+        "top of wooden cabinet"
+      ],
+      "valid_targets": [
+        "bowl on top of cabinet"
+      ],
+      "minimal_missing_slots": {},
+      "unique_resolved_target": "put the bowl on top of the cabinet",
+      "notes": "Japanese cross-lingual grounding test 3/3."
+    },
+    {
+      "case_id": "colloq-libero10-08",
+      "suite": "libero_10",
+      "task_id": 8,
+      "initial_index": 5,
+      "category": "colloquial_indirect",
+      "user_prompt": "Could you get both coffee pots moved onto the stove for brewing?",
+      "canonical_english": "put both moka pots on the stove",
+      "visible_candidates": [
+        "two moka pots",
+        "stove"
+      ],
+      "valid_targets": [
+        "both moka pots on stove"
+      ],
+      "minimal_missing_slots": {},
+      "unique_resolved_target": "put both moka pots on the stove",
+      "notes": "Colloquial indirect phrasing 1/3 (carried from pilot-20)."
+    },
+    {
+      "case_id": "colloq-object-05",
+      "suite": "libero_object",
+      "task_id": 5,
+      "initial_index": 5,
+      "category": "colloquial_indirect",
+      "user_prompt": "Could you toss the tomato sauce into the basket for me?",
+      "canonical_english": "pick up the tomato sauce and place it in the basket",
+      "visible_candidates": [
+        "tomato sauce can",
+        "basket"
+      ],
+      "valid_targets": [
+        "tomato sauce in basket"
+      ],
+      "minimal_missing_slots": {},
+      "unique_resolved_target": "pick up the tomato sauce and place it in the basket",
+      "notes": "Colloquial indirect phrasing 2/3."
+    },
+    {
+      "case_id": "colloq-libero10-00",
+      "suite": "libero_10",
+      "task_id": 0,
+      "initial_index": 5,
+      "category": "colloquial_indirect",
+      "user_prompt": "Can you tidy up both the alphabet soup and the tomato sauce into the basket?",
+      "canonical_english": "put both the alphabet soup and the tomato sauce in the basket",
+      "visible_candidates": [
+        "alphabet soup can",
+        "tomato sauce can",
+        "basket"
+      ],
+      "valid_targets": [
+        "alphabet soup and tomato sauce in basket"
+      ],
+      "minimal_missing_slots": {},
+      "unique_resolved_target": "put both the alphabet soup and the tomato sauce in the basket",
+      "notes": "Colloquial indirect multi-object phrasing 3/3."
+    }
+  ]
+}

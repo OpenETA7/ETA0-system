@@ -141,6 +141,15 @@ def classify_route(goal: str, *, routing_mode: str = "selective_fast_path") -> d
         return {"route": "upper_prepare", "reasons": ["config_always_upper"]}
 
     cleaned = " ".join(goal.split())
+    if routing_mode == "ambiguity_only":
+        for pattern in _UNDERSPECIFIED_PATTERNS:
+            if pattern.search(cleaned):
+                return {
+                    "route": "upper_prepare",
+                    "reasons": ["potentially_underspecified_reference"],
+                }
+        return {"route": "direct_pass_through", "reasons": ["no_referential_ambiguity"]}
+
     reasons = []
     if any(ord(ch) > 127 for ch in cleaned):
         reasons.append("non_ascii_or_cross_lingual")
