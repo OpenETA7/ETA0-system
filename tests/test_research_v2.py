@@ -1060,3 +1060,46 @@ def test_heartbeat_stall_detector_and_e2e_wide_loop_rescue(tmp_path):
     assert result["session_count"] == 2
 
 
+def test_p1_libero_pragmatics_v2_48_manifest_integrity_pairing_and_routing():
+    v1 = load_pragmatics_manifest(PILOT_MANIFEST)
+    v2 = load_pragmatics_manifest(REPO_ROOT / "research/manifests/libero_pragmatics_v2_48.json")
+    assert len(v2.cases) == 48
+    # Strictly supersets all 20 pilot cases.
+    assert set(v1.cases).issubset(set(v2.cases))
+
+    amb = v2.by_category("ambiguous")
+    ctrl = v2.by_category("unambiguous_control")
+    assert len(amb) == 12
+    assert len(ctrl) == 12
+    # Every amb-* case has a matched ctrl-* case on identical (suite, task_id, initial_index).
+    for a in amb:
+        ctrl_id = a.case_id.replace("amb-", "ctrl-", 1)
+        c = v2.get(ctrl_id)
+        assert (a.suite, a.task_id, a.initial_index) == (c.suite, c.task_id, c.initial_index)
+        assert a.canonical_english == c.canonical_english
+        # Verify SlotOracle resolves on natural disambiguating question without leaking.
+        oracle = SlotOracle(a)
+        probe = (
+            "Which mug goes on which plate?"
+            if "mug" in a.user_prompt.lower()
+            else "Which drawer of the cabinet should I open?"
+            if "drawer" in a.user_prompt.lower()
+            else "Which compartment of the caddy should I use?"
+            if "compartment" in a.user_prompt.lower()
+            else "Which black bowl do you mean?"
+        )
+        oracle.ask(probe)
+        assert oracle.summary()["all_required_resolved"] is True
+        assert oracle.summary()["over_clarification"] is False
+
+    # Routing split: 22 upper_prepare (12 amb + 10 xling/colloq) and 26 direct_pass_through.
+    upper_cats = {"ambiguous", "cross_lingual_zh", "cross_lingual_ja", "colloquial_indirect"}
+    for case in v2.cases.values():
+        route = classify_route(case.user_prompt)
+        if case.category in upper_cats:
+            assert route["route"] == "upper_prepare", (case.case_id, route)
+        else:
+            assert route["route"] == "direct_pass_through", (case.case_id, route)
+
+
+

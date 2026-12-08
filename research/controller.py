@@ -113,12 +113,13 @@ CAMERA_FRAME_NOTICE = (
 
 # Canonical unambiguous LIBERO spatial/object/goal verbs & disambiguators.
 _UNDERSPECIFIED_PATTERNS = (
-    re.compile(
-        r"\b(?:pick up|put|place|move)\s+the\s+black\s+bowl\s+(?:and|on|in|into|onto)\b", re.I
-    ),
+    re.compile(r"\bpick\s+up\s+the\s+black\s+bowl\s+and\b", re.I),
+    re.compile(r"\b(?:put|place|move)\s+the\s+black\s+bowl\s+(?:on|onto)\s+the\s+plate\b", re.I),
     re.compile(r"\b(?:pick up|put|place|move)\s+the\s+mug\s+(?:and|on|in|into|onto)\b", re.I),
     re.compile(r"\beach\s+(?:mug|bowl|pot|cup|object)\b", re.I),
-    re.compile(r"\b(?:on|in|into|onto)\s+a\s+(?:plate|drawer|shelf|rack|basket)\b", re.I),
+    re.compile(
+        r"\b(?:on|in|into|onto)\s+a\s+(?:plate|drawer|shelf|rack|basket|compartment)\b", re.I
+    ),
     re.compile(r"\b(?:open|close)\s+the\s+drawer\b", re.I),
     re.compile(r"\b(?:that|this)\s+(?:bowl|mug|bottle|box|can|drawer|pot)\b", re.I),
     re.compile(r"\bput\s+it\s+(?:away|there|over there)\b", re.I),
