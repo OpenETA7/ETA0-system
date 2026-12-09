@@ -41,13 +41,15 @@ A modular, APC-preserving dual-system prototype (`robodojo_dual/`) pairing a **S
 python -m robodojo_dual.cli --dry-run
 ```
 
-### 2. Connecting to Live `ETA0-preview-27B-1204` + Frontier VLM + RoboDojo Adapter
+### 2. Connecting Directly to Live RoboDojo `EvalEnv` (Official Adapter Included)
+
+`robodojo_dual/adapter.py` now ships the verified Isaac Sim `EvalEnv` adapter (`RoboDojoEvalEnvAdapter` for single-room / `XPolicyLab` `eval_one_episode`, and `MultiRoomRoboDojoCoordinator` + `RoomBenchmarkSlice` for N-room lockstep GPU batching):
 
 ```python
-from robodojo_dual import DualSystemRunner, load_config
+from robodojo_dual import DualSystemRunner, RoboDojoEvalEnvAdapter, load_config
 from robodojo_dual.clients import LowerETA0Client, UpperVLMClient
 
-cfg = load_config("robodojo_dual/configs/arm2_event_dual_hint.json")
+cfg = load_config("robodojo_dual/configs/arm3_event_dual_reset.json")
 
 lower = LowerETA0Client(
     base_url="http://<eta0-vllm-host>/v1",
@@ -60,8 +62,12 @@ upper = UpperVLMClient(
     api_key="<api-key>",
 )
 
+# Inside XPolicyLab's eval_one_episode(TASK_ENV, model_client) or standalone script:
+adapter = RoboDojoEvalEnvAdapter(TASK_ENV, env_idx=0)
+
 result = DualSystemRunner(
-    benchmark=robodojo_adapter,  # any object implementing observe/validate_action/execute/success
+    benchmark=adapter,
+    receipt_observer=adapter.receipt_observer,
     lower_policy=lower,
     upper_policy=upper,
     config=cfg,
@@ -71,9 +77,14 @@ result = DualSystemRunner(
 ).run()
 ```
 
+**Why `SubstepConfig` avoids `step_lim` blow-up while preserving placement precision:**
+- Inside RoboDojo's native `EvalEnv.process_control_info()`, **every single `take_action()` call already expands into `collect_interval` (default `10`) physics frames** (first 80% linear joint interpolation + last 20% target hold) while incrementing `take_action_cnt` by 1 against `step_lim`.
+- Interpolating at `2–5 mm / take_action` double-interpolates the motion and exhausts `step_lim` within ~10–15 macro actions.
+- `SubstepConfig` uses `20 mm / 12°` per `take_action` (`~2.5 mm/physics-frame`) in free space, automatically tightens to `10 mm / 8°` (`~1.25 mm/physics-frame`) for short (`<= 30 mm`) or low-altitude (`z < 0.86 m`) placement/descent moves, caps sub-steps at `max_substeps_per_move=8`, **defers gripper open/close until arrival at the final target knot** (preventing mid-air drops or premature air-grasps on combined move+gripper commands), and chains IK joint seeds across consecutive sub-steps.
+
 ### 3. Running Tests
 
 ```bash
 ruff check .
-pytest -q tests/test_robodojo_dual.py
+pytest -q tests/test_robodojo_dual.py tests/test_robodojo_adapter.py
 ```
