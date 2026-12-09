@@ -237,6 +237,27 @@ def test_plan_cartesian_knots_adaptive_steps_and_deferred_gripper() -> None:
     assert all(g == 1.0 for _, g in knots[3:])
     assert np.allclose(knots[-1][0][:3, 3], [0.10, -0.10, 0.815], atol=1e-9)
 
+    # 1b. Combined upward retreat + open while holding (reopen_and_retreat):
+    #     MUST open in-place at T_cur FIRST, then lift upward with gripper already open!
+    knots_retreat, err_retreat = plan_cartesian_knots(
+        T_cur,
+        {
+            "stage": "move_to",
+            "delta_mm": [0.0, 0.0, 60.0],
+            "rotation_vector_deg": [0.0, 0.0, 0.0],
+            "gripper": "open",
+        },
+        current_g=0.0,
+        cfg=cfg,
+    )
+    assert err_retreat is None
+    assert len(knots_retreat) == cfg.post_move_open_settle_substeps + 3
+    assert all(g == 1.0 for _, g in knots_retreat)
+    # First 2 knots stay at T_cur (z=0.84) to release before lifting
+    assert np.allclose(knots_retreat[0][0][:3, 3], [0.10, -0.10, 0.84], atol=1e-9)
+    assert np.allclose(knots_retreat[1][0][:3, 3], [0.10, -0.10, 0.84], atol=1e-9)
+    assert np.allclose(knots_retreat[-1][0][:3, 3], [0.10, -0.10, 0.90], atol=1e-9)
+
     # 2. Free-space 90 mm move stays bounded at 20 mm/step (5 knots <= 8 max)
     T_high = np.eye(4, dtype=float)
     T_high[:3, 3] = [0.0, 0.0, 0.95]

@@ -371,9 +371,20 @@ def plan_cartesian_knots(
     if not cfg.defer_gripper_to_final_knot or not grip_changed:
         return [(T_k, target_g) for T_k in motion_knots], None
 
-    # Keep current gripper state during motion; actuate & settle only at final pose.
-    planned: list[tuple[np.ndarray, float]] = [(T_k, current_g) for T_k in motion_knots]
     final_T = motion_knots[-1]
+    dz_total_m = float(final_T[2, 3] - T_cur[2, 3])
+    # If OPENING while retreating upward (dz > +10 mm, e.g. reopen_and_retreat or
+    # release-and-lift), release in-place at T_cur FIRST so the object is not
+    # carried up and dropped from mid-air, then lift with gripper open.
+    if target_g > current_g + 1e-3 and dz_total_m > 0.010:
+        pre_n = max(1, cfg.post_move_open_settle_substeps)
+        planned: list[tuple[np.ndarray, float]] = [(T_cur.copy(), target_g) for _ in range(pre_n)]
+        planned.extend((T_k, target_g) for T_k in motion_knots)
+        return planned, None
+
+    # Otherwise (closing, or opening after a lateral/downward placement move),
+    # keep current gripper state during motion; actuate & settle only at final pose.
+    planned = [(T_k, current_g) for T_k in motion_knots]
     settle_n = (
         cfg.post_move_close_settle_substeps
         if target_g < current_g - 1e-3
