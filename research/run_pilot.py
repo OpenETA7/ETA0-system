@@ -22,7 +22,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from research.config import load_research_config
-from research.pragmatics import load_pragmatics_manifest
+from research.pragmatics import AMBIGUOUS_CATEGORIES, load_pragmatics_manifest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -115,7 +115,7 @@ def summarize_pilot(output_root: Path, manifest_path: Path, arm_configs: list[Pa
         amb_resolved = sum(
             1
             for r in rows
-            if r["category"] == "ambiguous"
+            if r["category"] in AMBIGUOUS_CATEGORIES
             and isinstance(r["arms"][arm].get("oracle_summary"), dict)
             and r["arms"][arm]["oracle_summary"].get("all_required_resolved")
         )

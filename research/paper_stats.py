@@ -202,22 +202,27 @@ def paired_metric(before: Sequence[float], after: Sequence[float], tasks: Sequen
     }
 
 
-def load_reports(outputs: Path, manifests: Path) -> tuple[dict, dict]:
+def load_reports(
+    outputs: Path, manifests: Path, *, report_keys: Sequence[str] | None = None
+) -> tuple[dict, dict]:
     """Join each report to its checksum-matched manifest and validate archive counts."""
     manifest_by_sha = {}
     for path in sorted(manifests.glob("*.json")):
         data = path.read_bytes()
         manifest_by_sha[hashlib.sha256(data).hexdigest()] = (path.name, json.loads(data)["cases"])
-    expected = {outputs / name / "pilot-report.json" for name, _ in REPORTS.values()}
-    found = set(outputs.rglob("pilot-report.json"))
-    if found != expected:
-        raise ValueError(
-            f"Report inventory mismatch, missing={expected - found}, extra={found - expected}"
-        )
+    if report_keys is None:
+        expected = {outputs / name / "pilot-report.json" for name, _ in REPORTS.values()}
+        found = set(outputs.rglob("pilot-report.json"))
+        if found != expected:
+            raise ValueError(
+                f"Report inventory mismatch, missing={expected - found}, extra={found - expected}"
+            )
+        report_keys = tuple(REPORTS)
 
     reports = {}
     inventory = {}
-    for key, (name, seed) in REPORTS.items():
+    for key in report_keys:
+        name, seed = REPORTS[key]
         path = outputs / name / "pilot-report.json"
         raw = path.read_bytes()
         report = json.loads(raw)

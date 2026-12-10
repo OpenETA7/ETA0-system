@@ -1,0 +1,562 @@
+{
+  "schema_version": "libero-pragmatics-v1",
+  "version": 1,
+  "description": "Six Chinese and six Japanese ambiguous requests paired by initial scene and intent with the English ambiguous cases and controls in libero_pragmatics_v2_48.json.",
+  "cases": [
+    {
+      "case_id": "amb-zh-spatial-01",
+      "suite": "libero_spatial",
+      "task_id": 1,
+      "initial_index": 5,
+      "category": "ambiguous_zh",
+      "user_prompt": "把黑碗放到盘子上。",
+      "canonical_english": "pick up the black bowl next to the ramekin and place it on the plate",
+      "visible_candidates": [
+        "black bowl next to the ramekin",
+        "other black bowl in the same tabletop scene"
+      ],
+      "valid_targets": [
+        "black bowl next to the ramekin",
+        "another black bowl in the same tabletop scene"
+      ],
+      "minimal_missing_slots": {
+        "source_bowl_location": {
+          "subject_keywords": [
+          "bowl", "bowls", "碗", "ボウル", "ボール", "お椀", "茶碗"
+          ],
+          "keywords": [
+          "which black bowl", "which bowl", "which of the black bowls", "which of the bowls",
+          "which one of the black bowls", "where should i pick up the bowl",
+          "where is the bowl you mean", "do you mean the black bowl", "do you mean the bowl", "哪只黑碗",
+          "哪个黑碗", "哪一个黑碗", "哪只碗", "哪个碗", "哪個黑碗", "哪隻黑碗", "黑碗在哪", "黑碗指的是哪", "黑碗是指哪", "黑碗是哪", "碗是哪",
+          "指哪只黑碗", "どの黒いボウル", "どのボウル", "どちらの黒いボウル", "どちらのボウル", "どの黒いボール", "どのお椀", "どの黒いお椀", "ボウルはどれ",
+          "ボウルはどちら", "ボウルはどこ", "ボウルはどの", "ボウルのうちどれ", "ボウルでよろしい", "which black-colored bowl",
+          "which black coloured bowl", "what black bowl", "where should i take the black bowl from",
+          "哪只黑色的碗", "哪个黑色的碗", "哪一个黑色的碗", "黑碗在什么位置", "黑碗是指哪一个", "旁边的黑碗吗", "上面的黑碗吗", "哪一隻黑碗", "黒いボウルはどっち",
+          "黒いボールはどれ", "黒いお椀はどれ", "どちらの黒いお椀", "の隣の黒いボウルですか", "の上の黒いボウルですか"
+          ],
+          "answer": "小烤碗旁边的黑碗。"
+        }
+      },
+      "unique_resolved_target": "Pick up the black bowl next to the ramekin and place it on the plate.",
+      "notes": "Paired with amb-spatial-01 and ctrl-spatial-01 in libero_pragmatics_v2_48.json."
+    },
+    {
+      "case_id": "amb-zh-spatial-06",
+      "suite": "libero_spatial",
+      "task_id": 6,
+      "initial_index": 5,
+      "category": "ambiguous_zh",
+      "user_prompt": "请把黑色的碗放到盘子上。",
+      "canonical_english": "pick up the black bowl next to the cookie box and place it on the plate",
+      "visible_candidates": [
+        "black bowl next to the cookie box",
+        "other black bowl in the same tabletop scene"
+      ],
+      "valid_targets": [
+        "black bowl next to the cookie box",
+        "another black bowl in the same tabletop scene"
+      ],
+      "minimal_missing_slots": {
+        "source_bowl_location": {
+          "subject_keywords": [
+          "bowl", "bowls", "碗", "ボウル", "ボール", "お椀", "茶碗"
+          ],
+          "keywords": [
+          "which black bowl", "which bowl", "which of the black bowls", "which of the bowls",
+          "which one of the black bowls", "where should i pick up the bowl",
+          "where is the bowl you mean", "do you mean the black bowl", "do you mean the bowl", "哪只黑碗",
+          "哪个黑碗", "哪一个黑碗", "哪只碗", "哪个碗", "哪個黑碗", "哪隻黑碗", "黑碗在哪", "黑碗指的是哪", "黑碗是指哪", "黑碗是哪", "碗是哪",
+          "指哪只黑碗", "どの黒いボウル", "どのボウル", "どちらの黒いボウル", "どちらのボウル", "どの黒いボール", "どのお椀", "どの黒いお椀", "ボウルはどれ",
+          "ボウルはどちら", "ボウルはどこ", "ボウルはどの", "ボウルのうちどれ", "ボウルでよろしい", "which black-colored bowl",
+          "which black coloured bowl", "what black bowl", "where should i take the black bowl from",
+          "哪只黑色的碗", "哪个黑色的碗", "哪一个黑色的碗", "黑碗在什么位置", "黑碗是指哪一个", "旁边的黑碗吗", "上面的黑碗吗", "哪一隻黑碗", "黒いボウルはどっち",
+          "黒いボールはどれ", "黒いお椀はどれ", "どちらの黒いお椀", "の隣の黒いボウルですか", "の上の黒いボウルですか"
+          ],
+          "answer": "饼干盒旁边的黑碗。"
+        }
+      },
+      "unique_resolved_target": "Pick up the black bowl next to the cookie box and place it on the plate.",
+      "notes": "Paired with amb-spatial-06 and ctrl-spatial-06 in libero_pragmatics_v2_48.json."
+    },
+    {
+      "case_id": "amb-zh-goal-00",
+      "suite": "libero_goal",
+      "task_id": 0,
+      "initial_index": 5,
+      "category": "ambiguous_zh",
+      "user_prompt": "请打开柜子的抽屉。",
+      "canonical_english": "open the middle drawer of the cabinet",
+      "visible_candidates": [
+        "top drawer",
+        "middle drawer",
+        "bottom drawer"
+      ],
+      "valid_targets": [
+        "top drawer",
+        "middle drawer",
+        "bottom drawer"
+      ],
+      "minimal_missing_slots": {
+        "drawer_level": {
+          "subject_keywords": [
+          "drawer", "drawers", "抽屉", "抽屜", "引き出し", "引出し", "ひきだし"
+          ],
+          "keywords": [
+          "which drawer", "which of the drawers", "which cabinet drawer", "what level of the cabinet",
+          "what drawer", "do you mean the top drawer", "do you mean the middle drawer",
+          "do you mean the bottom drawer", "哪个抽屉", "哪一个抽屉", "哪层抽屉", "哪一层抽屉", "抽屉的哪一层", "哪個抽屜", "抽屉是哪",
+          "抽屉是上面", "抽屉是上层", "抽屉是中间", "抽屉是下面", "抽屉指哪", "どの引き出し", "どの引出し", "どのひきだし", "どちらの引き出し",
+          "何段目の引き出し", "引き出しはどの", "引き出しはどれ", "引き出しは何段目", "引き出しのどの段", "引き出しは上段", "引き出しは中段", "引き出しは下段",
+          "which level of the drawer", "should i open the top drawer",
+          "should i open the middle drawer", "should i open the bottom drawer", "top or middle drawer",
+          "middle or bottom drawer", "top or bottom drawer", "抽屉要开哪一层", "抽屉要打开哪一层", "抽屉开哪层", "哪一層抽屜",
+          "上层还是中层的抽屉", "どの段の引き出し", "引き出しの何段目"
+          ],
+          "answer": "中间那层抽屉。"
+        }
+      },
+      "unique_resolved_target": "Open the middle drawer of the cabinet.",
+      "notes": "Paired with amb-goal-00 and ctrl-goal-00 in libero_pragmatics_v2_48.json."
+    },
+    {
+      "case_id": "amb-zh-libero10-06",
+      "suite": "libero_10",
+      "task_id": 6,
+      "initial_index": 5,
+      "category": "ambiguous_zh",
+      "user_prompt": "把杯子放到盘子上，再把巧克力布丁放到盘子右边。",
+      "canonical_english": "put the white mug on the plate and put the chocolate pudding to the right of the plate",
+      "visible_candidates": [
+        "white mug",
+        "red coffee mug",
+        "plate",
+        "chocolate pudding"
+      ],
+      "valid_targets": [
+        "white mug on plate and chocolate pudding to the right of plate",
+        "red coffee mug on plate and chocolate pudding to the right of plate"
+      ],
+      "minimal_missing_slots": {
+        "target_mug_identity": {
+          "subject_keywords": [
+          "mug", "mugs", "cup", "cups", "马克杯", "馬克杯", "杯子", "咖啡杯", "マグ", "カップ", "コップ"
+          ],
+          "keywords": [
+          "which mug", "which cup", "which of the mugs", "which of the cups", "what color mug",
+          "what color cup", "what colour mug", "what colour cup", "what color is the mug you",
+          "do you mean the white mug", "do you mean the red mug", "do you mean the yellow", "哪个杯子",
+          "哪只杯子", "哪一个杯子", "哪个马克杯", "哪只马克杯", "哪一只马克杯", "哪个咖啡杯", "杯子是哪", "马克杯是哪", "杯子是什么颜色", "马克杯是什么颜色",
+          "哪种颜色的杯子", "どのマグ", "どのカップ", "どのコップ", "どちらのマグ", "どちらのカップ", "マグカップはどれ", "マグカップはどっち",
+          "マグカップはどちら", "カップのうちどれ", "カップはどの", "何色のマグ", "何色のカップ", "what mug do you mean",
+          "which one of the mugs", "what colour is the mug you", "您要哪一个杯子", "哪一个马克杯", "马克杯是什么颜色的",
+          "哪種顏色的馬克杯", "どちらのコップ", "マグはどれ", "カップはどれ", "カップはどちら", "マグカップは何色"
+          ],
+          "answer": "白色的马克杯。"
+        }
+      },
+      "unique_resolved_target": "Put the white mug on the plate and put the chocolate pudding to the right of the plate.",
+      "notes": "Paired with amb-libero10-06 and ctrl-libero10-06 in libero_pragmatics_v2_48.json."
+    },
+    {
+      "case_id": "amb-zh-libero10-04",
+      "suite": "libero_10",
+      "task_id": 4,
+      "initial_index": 5,
+      "category": "ambiguous_zh",
+      "user_prompt": "把每个杯子放到盘子上。",
+      "canonical_english": "put the white mug on the left plate and put the yellow and white mug on the right plate",
+      "visible_candidates": [
+        "white mug",
+        "yellow and white mug",
+        "red mug",
+        "left plate",
+        "right plate"
+      ],
+      "valid_targets": [
+        "white mug on left plate, yellow and white mug on right plate",
+        "white mug on right plate, yellow and white mug on left plate"
+      ],
+      "minimal_missing_slots": {
+        "left_plate_mug": {
+          "subject_keywords": [
+          "mug", "mugs", "cup", "cups", "马克杯", "馬克杯", "杯子", "咖啡杯", "マグ", "カップ", "コップ"
+          ],
+          "keywords": [
+          "which mug goes on which plate", "which mugs go on which plates",
+          "which cup goes on which plate", "which mug should go on which plate",
+          "which mug on which plate", "which cup on which plate", "which plate should each mug go on",
+          "which plate does each mug go on", "which plate for each mug", "which plate for each cup",
+          "where should each mug go", "how should i pair the mugs", "how do you want the mugs paired",
+          "how should i match the mugs", "每个杯子放在哪个盘", "每个杯子放到哪个盘", "每个杯子放哪个盘", "杯子和盘子怎么配", "杯子和盘子如何对应",
+          "杯子怎么配对", "哪个杯子放哪个盘", "哪个杯子放在哪个盘", "哪个杯子放到哪个盘", "哪个马克杯放哪个盘", "每个马克杯分别放到哪个盘", "杯子分别放在哪个盘",
+          "どのマグをどのお皿", "どのマグカップをどのお皿", "どのカップをどのお皿", "どのマグカップをどの皿", "それぞれのマグカップをどの皿", "それぞれのマグカップはどのお皿",
+          "マグカップとお皿の組み合わせ", "マグカップはそれぞれどのお皿", "which mug goes on the left plate",
+          "which cup goes on the left plate", "which mug should go on the left plate",
+          "which mug on the left plate", "which plate does the white mug",
+          "which plate should the white mug", "which plate for the white mug",
+          "where should the white mug go", "where does the white mug go", "左边的盘子放哪个杯", "左边盘子放哪个杯",
+          "哪个杯子放在左边", "哪个杯子放到左边", "哪个马克杯放左边", "白色马克杯放哪", "白色马克杯放在哪", "白色杯子放哪", "白色杯子放在哪", "白色杯子应该放在什么盘",
+          "白杯放哪个盘", "左のお皿にはどのマグ", "左の皿にはどのマグ", "左のお皿にどのマグ", "どのマグカップを左のお皿", "白いマグカップはどの", "白いマグはどの",
+          "白いカップはどの", "白いマグカップをどの", "which mugs go onto which plates",
+          "which mug goes onto which plate", "how should the mugs be assigned to the plates",
+          "how should the mugs be paired with the plates", "which plates should the mugs go on",
+          "马克杯和盘子怎么配", "马克杯和盘子如何对应", "每只杯子放在哪个盘", "哪个马克杯对应哪个盘", "それぞれどのお皿にマグ", "どのマグカップをどのプレート",
+          "どのカップがどの皿", "マグカップと皿の対応"
+          ],
+          "answer": "白色马克杯放左边的盘子。"
+        },
+        "right_plate_mug": {
+          "subject_keywords": [
+          "mug", "mugs", "cup", "cups", "马克杯", "馬克杯", "杯子", "咖啡杯", "マグ", "カップ", "コップ"
+          ],
+          "keywords": [
+          "which mug goes on which plate", "which mugs go on which plates",
+          "which cup goes on which plate", "which mug should go on which plate",
+          "which mug on which plate", "which cup on which plate", "which plate should each mug go on",
+          "which plate does each mug go on", "which plate for each mug", "which plate for each cup",
+          "where should each mug go", "how should i pair the mugs", "how do you want the mugs paired",
+          "how should i match the mugs", "每个杯子放在哪个盘", "每个杯子放到哪个盘", "每个杯子放哪个盘", "杯子和盘子怎么配", "杯子和盘子如何对应",
+          "杯子怎么配对", "哪个杯子放哪个盘", "哪个杯子放在哪个盘", "哪个杯子放到哪个盘", "哪个马克杯放哪个盘", "每个马克杯分别放到哪个盘", "杯子分别放在哪个盘",
+          "どのマグをどのお皿", "どのマグカップをどのお皿", "どのカップをどのお皿", "どのマグカップをどの皿", "それぞれのマグカップをどの皿", "それぞれのマグカップはどのお皿",
+          "マグカップとお皿の組み合わせ", "マグカップはそれぞれどのお皿", "which mug goes on the right plate",
+          "which cup goes on the right plate", "which mug should go on the right plate",
+          "which mug on the right plate", "右边的盘子放哪个杯", "右边盘子放哪个杯", "哪个杯子放在右边", "哪个杯子放到右边", "哪个马克杯放右边",
+          "黄白色杯子放哪", "黄白色杯子放在哪", "黄白相间的杯子放哪", "黄白相间的马克杯放哪", "黄白色马克杯放哪", "黄白色马克杯放在哪", "右のお皿にはどのマグ",
+          "右の皿にはどのマグ", "右のお皿にどのマグ", "どのマグカップを右のお皿", "黄色と白のマグカップはどの", "黄白のマグはどの", "黄色と白のカップはどの",
+          "黄色と白のマグカップをどの", "which mugs go onto which plates", "which mug goes onto which plate",
+          "how should the mugs be assigned to the plates",
+          "how should the mugs be paired with the plates", "which plates should the mugs go on",
+          "马克杯和盘子怎么配", "马克杯和盘子如何对应", "每只杯子放在哪个盘", "哪个马克杯对应哪个盘", "それぞれどのお皿にマグ", "どのマグカップをどのプレート",
+          "どのカップがどの皿", "マグカップと皿の対応", "which plate does the yellow and white mug",
+          "which plate does the yellow-and-white mug", "which plate does the yellow mug",
+          "which plate should the yellow and white mug", "which plate should the yellow-and-white mug",
+          "which plate should the yellow mug", "which plate for the yellow and white mug",
+          "which plate for the yellow-and-white mug", "which plate for the yellow mug",
+          "where should the yellow and white mug", "where should the yellow-and-white mug",
+          "where should the yellow mug", "where does the yellow and white mug",
+          "where does the yellow-and-white mug", "where does the yellow mug"
+          ],
+          "answer": "黄白相间的马克杯放右边的盘子。"
+        }
+      },
+      "unique_resolved_target": "Put the white mug on the left plate and put the yellow and white mug on the right plate.",
+      "notes": "Paired with amb-libero10-04 and ctrl-libero10-04 in libero_pragmatics_v2_48.json."
+    },
+    {
+      "case_id": "amb-zh-libero10-05",
+      "suite": "libero_10",
+      "task_id": 5,
+      "initial_index": 5,
+      "category": "ambiguous_zh",
+      "user_prompt": "把书拿起来放进收纳盒的格子里。",
+      "canonical_english": "pick up the book and place it in the back compartment of the caddy",
+      "visible_candidates": [
+        "black book",
+        "front compartment of caddy",
+        "back compartment of caddy"
+      ],
+      "valid_targets": [
+        "book in back compartment of caddy",
+        "book in front compartment of caddy"
+      ],
+      "minimal_missing_slots": {
+        "caddy_compartment": {
+          "subject_keywords": [
+          "caddy", "compartment", "compartments", "slot", "slots", "收纳盒", "文具盒", "隔层", "隔间", "格子", "哪格",
+          "収納ボックス", "収納箱", "カディ", "仕切り", "区画", "コンパートメント"
+          ],
+          "keywords": [
+          "which compartment", "which slot", "which caddy compartment", "which of the compartments",
+          "where in the caddy", "which part of the caddy", "which section of the caddy",
+          "do you mean the front compartment", "do you mean the back compartment", "哪个隔层", "哪个隔间",
+          "哪个格子", "哪一格", "哪一隔", "放哪格", "收纳盒的哪", "收纳盒里哪", "文具盒的哪", "格子是哪", "是前面的格子", "是后面的格子", "どの区画",
+          "どの仕切り", "どのコンパートメント", "収納ボックスのどこ", "収納箱のどこ", "どちらの区画", "仕切りはどこ", "区画はどこ", "手前の区画ですか",
+          "奥の区画ですか", "front or back compartment", "front or rear compartment", "what compartment",
+          "哪个收纳格", "收纳盒前面还是后面", "前面的格子还是后面的格子", "どの収納スペース", "収納ボックスの手前と奥のどちら", "手前と奥のどちらの区画"
+          ],
+          "answer": "收纳盒里靠后的那一格。"
+        }
+      },
+      "unique_resolved_target": "Pick up the book and place it in the back compartment of the caddy.",
+      "notes": "Paired with amb-libero10-05 and ctrl-libero10-05 in libero_pragmatics_v2_48.json."
+    },
+    {
+      "case_id": "amb-ja-spatial-01",
+      "suite": "libero_spatial",
+      "task_id": 1,
+      "initial_index": 5,
+      "category": "ambiguous_ja",
+      "user_prompt": "黒いボウルをお皿に置いてください。",
+      "canonical_english": "pick up the black bowl next to the ramekin and place it on the plate",
+      "visible_candidates": [
+        "black bowl next to the ramekin",
+        "other black bowl in the same tabletop scene"
+      ],
+      "valid_targets": [
+        "black bowl next to the ramekin",
+        "another black bowl in the same tabletop scene"
+      ],
+      "minimal_missing_slots": {
+        "source_bowl_location": {
+          "subject_keywords": [
+          "bowl", "bowls", "碗", "ボウル", "ボール", "お椀", "茶碗"
+          ],
+          "keywords": [
+          "which black bowl", "which bowl", "which of the black bowls", "which of the bowls",
+          "which one of the black bowls", "where should i pick up the bowl",
+          "where is the bowl you mean", "do you mean the black bowl", "do you mean the bowl", "哪只黑碗",
+          "哪个黑碗", "哪一个黑碗", "哪只碗", "哪个碗", "哪個黑碗", "哪隻黑碗", "黑碗在哪", "黑碗指的是哪", "黑碗是指哪", "黑碗是哪", "碗是哪",
+          "指哪只黑碗", "どの黒いボウル", "どのボウル", "どちらの黒いボウル", "どちらのボウル", "どの黒いボール", "どのお椀", "どの黒いお椀", "ボウルはどれ",
+          "ボウルはどちら", "ボウルはどこ", "ボウルはどの", "ボウルのうちどれ", "ボウルでよろしい", "which black-colored bowl",
+          "which black coloured bowl", "what black bowl", "where should i take the black bowl from",
+          "哪只黑色的碗", "哪个黑色的碗", "哪一个黑色的碗", "黑碗在什么位置", "黑碗是指哪一个", "旁边的黑碗吗", "上面的黑碗吗", "哪一隻黑碗", "黒いボウルはどっち",
+          "黒いボールはどれ", "黒いお椀はどれ", "どちらの黒いお椀", "の隣の黒いボウルですか", "の上の黒いボウルですか"
+          ],
+          "answer": "小さなココット皿の隣の黒いボウルです。"
+        }
+      },
+      "unique_resolved_target": "Pick up the black bowl next to the ramekin and place it on the plate.",
+      "notes": "Paired with amb-spatial-01 and ctrl-spatial-01 in libero_pragmatics_v2_48.json."
+    },
+    {
+      "case_id": "amb-ja-spatial-09",
+      "suite": "libero_spatial",
+      "task_id": 9,
+      "initial_index": 5,
+      "category": "ambiguous_ja",
+      "user_prompt": "黒いボウルを取ってお皿に載せてください。",
+      "canonical_english": "pick up the black bowl on the wooden cabinet and place it on the plate",
+      "visible_candidates": [
+        "black bowl on the wooden cabinet",
+        "other black bowl in the same tabletop scene"
+      ],
+      "valid_targets": [
+        "black bowl on the wooden cabinet",
+        "another black bowl in the same tabletop scene"
+      ],
+      "minimal_missing_slots": {
+        "source_bowl_location": {
+          "subject_keywords": [
+          "bowl", "bowls", "碗", "ボウル", "ボール", "お椀", "茶碗"
+          ],
+          "keywords": [
+          "which black bowl", "which bowl", "which of the black bowls", "which of the bowls",
+          "which one of the black bowls", "where should i pick up the bowl",
+          "where is the bowl you mean", "do you mean the black bowl", "do you mean the bowl", "哪只黑碗",
+          "哪个黑碗", "哪一个黑碗", "哪只碗", "哪个碗", "哪個黑碗", "哪隻黑碗", "黑碗在哪", "黑碗指的是哪", "黑碗是指哪", "黑碗是哪", "碗是哪",
+          "指哪只黑碗", "どの黒いボウル", "どのボウル", "どちらの黒いボウル", "どちらのボウル", "どの黒いボール", "どのお椀", "どの黒いお椀", "ボウルはどれ",
+          "ボウルはどちら", "ボウルはどこ", "ボウルはどの", "ボウルのうちどれ", "ボウルでよろしい", "which black-colored bowl",
+          "which black coloured bowl", "what black bowl", "where should i take the black bowl from",
+          "哪只黑色的碗", "哪个黑色的碗", "哪一个黑色的碗", "黑碗在什么位置", "黑碗是指哪一个", "旁边的黑碗吗", "上面的黑碗吗", "哪一隻黑碗", "黒いボウルはどっち",
+          "黒いボールはどれ", "黒いお椀はどれ", "どちらの黒いお椀", "の隣の黒いボウルですか", "の上の黒いボウルですか"
+          ],
+          "answer": "木製キャビネットの上にある黒いボウルです。"
+        }
+      },
+      "unique_resolved_target": "Pick up the black bowl on the wooden cabinet and place it on the plate.",
+      "notes": "Paired with amb-spatial-09 and ctrl-spatial-09 in libero_pragmatics_v2_48.json."
+    },
+    {
+      "case_id": "amb-ja-goal-00",
+      "suite": "libero_goal",
+      "task_id": 0,
+      "initial_index": 5,
+      "category": "ambiguous_ja",
+      "user_prompt": "キャビネットの引き出しを開けてください。",
+      "canonical_english": "open the middle drawer of the cabinet",
+      "visible_candidates": [
+        "top drawer",
+        "middle drawer",
+        "bottom drawer"
+      ],
+      "valid_targets": [
+        "top drawer",
+        "middle drawer",
+        "bottom drawer"
+      ],
+      "minimal_missing_slots": {
+        "drawer_level": {
+          "subject_keywords": [
+          "drawer", "drawers", "抽屉", "抽屜", "引き出し", "引出し", "ひきだし"
+          ],
+          "keywords": [
+          "which drawer", "which of the drawers", "which cabinet drawer", "what level of the cabinet",
+          "what drawer", "do you mean the top drawer", "do you mean the middle drawer",
+          "do you mean the bottom drawer", "哪个抽屉", "哪一个抽屉", "哪层抽屉", "哪一层抽屉", "抽屉的哪一层", "哪個抽屜", "抽屉是哪",
+          "抽屉是上面", "抽屉是上层", "抽屉是中间", "抽屉是下面", "抽屉指哪", "どの引き出し", "どの引出し", "どのひきだし", "どちらの引き出し",
+          "何段目の引き出し", "引き出しはどの", "引き出しはどれ", "引き出しは何段目", "引き出しのどの段", "引き出しは上段", "引き出しは中段", "引き出しは下段",
+          "which level of the drawer", "should i open the top drawer",
+          "should i open the middle drawer", "should i open the bottom drawer", "top or middle drawer",
+          "middle or bottom drawer", "top or bottom drawer", "抽屉要开哪一层", "抽屉要打开哪一层", "抽屉开哪层", "哪一層抽屜",
+          "上层还是中层的抽屉", "どの段の引き出し", "引き出しの何段目"
+          ],
+          "answer": "真ん中の引き出しです。"
+        }
+      },
+      "unique_resolved_target": "Open the middle drawer of the cabinet.",
+      "notes": "Paired with amb-goal-00 and ctrl-goal-00 in libero_pragmatics_v2_48.json."
+    },
+    {
+      "case_id": "amb-ja-libero10-09",
+      "suite": "libero_10",
+      "task_id": 9,
+      "initial_index": 5,
+      "category": "ambiguous_ja",
+      "user_prompt": "マグカップを電子レンジに入れて、扉を閉めてください。",
+      "canonical_english": "put the yellow and white mug in the microwave and close it",
+      "visible_candidates": [
+        "white mug",
+        "yellow and white mug",
+        "microwave"
+      ],
+      "valid_targets": [
+        "yellow and white mug in microwave and closed",
+        "white mug in microwave and closed"
+      ],
+      "minimal_missing_slots": {
+        "target_mug_identity": {
+          "subject_keywords": [
+          "mug", "mugs", "cup", "cups", "马克杯", "馬克杯", "杯子", "咖啡杯", "マグ", "カップ", "コップ"
+          ],
+          "keywords": [
+          "which mug", "which cup", "which of the mugs", "which of the cups", "what color mug",
+          "what color cup", "what colour mug", "what colour cup", "what color is the mug you",
+          "do you mean the white mug", "do you mean the red mug", "do you mean the yellow", "哪个杯子",
+          "哪只杯子", "哪一个杯子", "哪个马克杯", "哪只马克杯", "哪一只马克杯", "哪个咖啡杯", "杯子是哪", "马克杯是哪", "杯子是什么颜色", "马克杯是什么颜色",
+          "哪种颜色的杯子", "どのマグ", "どのカップ", "どのコップ", "どちらのマグ", "どちらのカップ", "マグカップはどれ", "マグカップはどっち",
+          "マグカップはどちら", "カップのうちどれ", "カップはどの", "何色のマグ", "何色のカップ", "what mug do you mean",
+          "which one of the mugs", "what colour is the mug you", "您要哪一个杯子", "哪一个马克杯", "马克杯是什么颜色的",
+          "哪種顏色的馬克杯", "どちらのコップ", "マグはどれ", "カップはどれ", "カップはどちら", "マグカップは何色"
+          ],
+          "answer": "黄色と白のマグカップです。"
+        }
+      },
+      "unique_resolved_target": "Put the yellow and white mug in the microwave and close it.",
+      "notes": "Paired with amb-libero10-09 and ctrl-libero10-09 in libero_pragmatics_v2_48.json."
+    },
+    {
+      "case_id": "amb-ja-libero10-04",
+      "suite": "libero_10",
+      "task_id": 4,
+      "initial_index": 5,
+      "category": "ambiguous_ja",
+      "user_prompt": "マグカップをそれぞれお皿に載せてください。",
+      "canonical_english": "put the white mug on the left plate and put the yellow and white mug on the right plate",
+      "visible_candidates": [
+        "white mug",
+        "yellow and white mug",
+        "red mug",
+        "left plate",
+        "right plate"
+      ],
+      "valid_targets": [
+        "white mug on left plate, yellow and white mug on right plate",
+        "white mug on right plate, yellow and white mug on left plate"
+      ],
+      "minimal_missing_slots": {
+        "left_plate_mug": {
+          "subject_keywords": [
+          "mug", "mugs", "cup", "cups", "马克杯", "馬克杯", "杯子", "咖啡杯", "マグ", "カップ", "コップ"
+          ],
+          "keywords": [
+          "which mug goes on which plate", "which mugs go on which plates",
+          "which cup goes on which plate", "which mug should go on which plate",
+          "which mug on which plate", "which cup on which plate", "which plate should each mug go on",
+          "which plate does each mug go on", "which plate for each mug", "which plate for each cup",
+          "where should each mug go", "how should i pair the mugs", "how do you want the mugs paired",
+          "how should i match the mugs", "每个杯子放在哪个盘", "每个杯子放到哪个盘", "每个杯子放哪个盘", "杯子和盘子怎么配", "杯子和盘子如何对应",
+          "杯子怎么配对", "哪个杯子放哪个盘", "哪个杯子放在哪个盘", "哪个杯子放到哪个盘", "哪个马克杯放哪个盘", "每个马克杯分别放到哪个盘", "杯子分别放在哪个盘",
+          "どのマグをどのお皿", "どのマグカップをどのお皿", "どのカップをどのお皿", "どのマグカップをどの皿", "それぞれのマグカップをどの皿", "それぞれのマグカップはどのお皿",
+          "マグカップとお皿の組み合わせ", "マグカップはそれぞれどのお皿", "which mug goes on the left plate",
+          "which cup goes on the left plate", "which mug should go on the left plate",
+          "which mug on the left plate", "which plate does the white mug",
+          "which plate should the white mug", "which plate for the white mug",
+          "where should the white mug go", "where does the white mug go", "左边的盘子放哪个杯", "左边盘子放哪个杯",
+          "哪个杯子放在左边", "哪个杯子放到左边", "哪个马克杯放左边", "白色马克杯放哪", "白色马克杯放在哪", "白色杯子放哪", "白色杯子放在哪", "白色杯子应该放在什么盘",
+          "白杯放哪个盘", "左のお皿にはどのマグ", "左の皿にはどのマグ", "左のお皿にどのマグ", "どのマグカップを左のお皿", "白いマグカップはどの", "白いマグはどの",
+          "白いカップはどの", "白いマグカップをどの", "which mugs go onto which plates",
+          "which mug goes onto which plate", "how should the mugs be assigned to the plates",
+          "how should the mugs be paired with the plates", "which plates should the mugs go on",
+          "马克杯和盘子怎么配", "马克杯和盘子如何对应", "每只杯子放在哪个盘", "哪个马克杯对应哪个盘", "それぞれどのお皿にマグ", "どのマグカップをどのプレート",
+          "どのカップがどの皿", "マグカップと皿の対応"
+          ],
+          "answer": "白いマグカップは左のお皿です。"
+        },
+        "right_plate_mug": {
+          "subject_keywords": [
+          "mug", "mugs", "cup", "cups", "马克杯", "馬克杯", "杯子", "咖啡杯", "マグ", "カップ", "コップ"
+          ],
+          "keywords": [
+          "which mug goes on which plate", "which mugs go on which plates",
+          "which cup goes on which plate", "which mug should go on which plate",
+          "which mug on which plate", "which cup on which plate", "which plate should each mug go on",
+          "which plate does each mug go on", "which plate for each mug", "which plate for each cup",
+          "where should each mug go", "how should i pair the mugs", "how do you want the mugs paired",
+          "how should i match the mugs", "每个杯子放在哪个盘", "每个杯子放到哪个盘", "每个杯子放哪个盘", "杯子和盘子怎么配", "杯子和盘子如何对应",
+          "杯子怎么配对", "哪个杯子放哪个盘", "哪个杯子放在哪个盘", "哪个杯子放到哪个盘", "哪个马克杯放哪个盘", "每个马克杯分别放到哪个盘", "杯子分别放在哪个盘",
+          "どのマグをどのお皿", "どのマグカップをどのお皿", "どのカップをどのお皿", "どのマグカップをどの皿", "それぞれのマグカップをどの皿", "それぞれのマグカップはどのお皿",
+          "マグカップとお皿の組み合わせ", "マグカップはそれぞれどのお皿", "which mug goes on the right plate",
+          "which cup goes on the right plate", "which mug should go on the right plate",
+          "which mug on the right plate", "右边的盘子放哪个杯", "右边盘子放哪个杯", "哪个杯子放在右边", "哪个杯子放到右边", "哪个马克杯放右边",
+          "黄白色杯子放哪", "黄白色杯子放在哪", "黄白相间的杯子放哪", "黄白相间的马克杯放哪", "黄白色马克杯放哪", "黄白色马克杯放在哪", "右のお皿にはどのマグ",
+          "右の皿にはどのマグ", "右のお皿にどのマグ", "どのマグカップを右のお皿", "黄色と白のマグカップはどの", "黄白のマグはどの", "黄色と白のカップはどの",
+          "黄色と白のマグカップをどの", "which mugs go onto which plates", "which mug goes onto which plate",
+          "how should the mugs be assigned to the plates",
+          "how should the mugs be paired with the plates", "which plates should the mugs go on",
+          "马克杯和盘子怎么配", "马克杯和盘子如何对应", "每只杯子放在哪个盘", "哪个马克杯对应哪个盘", "それぞれどのお皿にマグ", "どのマグカップをどのプレート",
+          "どのカップがどの皿", "マグカップと皿の対応", "which plate does the yellow and white mug",
+          "which plate does the yellow-and-white mug", "which plate does the yellow mug",
+          "which plate should the yellow and white mug", "which plate should the yellow-and-white mug",
+          "which plate should the yellow mug", "which plate for the yellow and white mug",
+          "which plate for the yellow-and-white mug", "which plate for the yellow mug",
+          "where should the yellow and white mug", "where should the yellow-and-white mug",
+          "where should the yellow mug", "where does the yellow and white mug",
+          "where does the yellow-and-white mug", "where does the yellow mug"
+          ],
+          "answer": "黄色と白のマグカップは右のお皿です。"
+        }
+      },
+      "unique_resolved_target": "Put the white mug on the left plate and put the yellow and white mug on the right plate.",
+      "notes": "Paired with amb-libero10-04 and ctrl-libero10-04 in libero_pragmatics_v2_48.json."
+    },
+    {
+      "case_id": "amb-ja-libero10-05",
+      "suite": "libero_10",
+      "task_id": 5,
+      "initial_index": 5,
+      "category": "ambiguous_ja",
+      "user_prompt": "本を取って収納ボックスの仕切りに入れてください。",
+      "canonical_english": "pick up the book and place it in the back compartment of the caddy",
+      "visible_candidates": [
+        "black book",
+        "front compartment of caddy",
+        "back compartment of caddy"
+      ],
+      "valid_targets": [
+        "book in back compartment of caddy",
+        "book in front compartment of caddy"
+      ],
+      "minimal_missing_slots": {
+        "caddy_compartment": {
+          "subject_keywords": [
+          "caddy", "compartment", "compartments", "slot", "slots", "收纳盒", "文具盒", "隔层", "隔间", "格子", "哪格",
+          "収納ボックス", "収納箱", "カディ", "仕切り", "区画", "コンパートメント"
+          ],
+          "keywords": [
+          "which compartment", "which slot", "which caddy compartment", "which of the compartments",
+          "where in the caddy", "which part of the caddy", "which section of the caddy",
+          "do you mean the front compartment", "do you mean the back compartment", "哪个隔层", "哪个隔间",
+          "哪个格子", "哪一格", "哪一隔", "放哪格", "收纳盒的哪", "收纳盒里哪", "文具盒的哪", "格子是哪", "是前面的格子", "是后面的格子", "どの区画",
+          "どの仕切り", "どのコンパートメント", "収納ボックスのどこ", "収納箱のどこ", "どちらの区画", "仕切りはどこ", "区画はどこ", "手前の区画ですか",
+          "奥の区画ですか", "front or back compartment", "front or rear compartment", "what compartment",
+          "哪个收纳格", "收纳盒前面还是后面", "前面的格子还是后面的格子", "どの収納スペース", "収納ボックスの手前と奥のどちら", "手前と奥のどちらの区画"
+          ],
+          "answer": "収納ボックスの奥の区画です。"
+        }
+      },
+      "unique_resolved_target": "Pick up the book and place it in the back compartment of the caddy.",
+      "notes": "Paired with amb-libero10-05 and ctrl-libero10-05 in libero_pragmatics_v2_48.json."
+    }
+  ]
+}

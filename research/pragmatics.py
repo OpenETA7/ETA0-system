@@ -7,11 +7,13 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from unicodedata import normalize
 
 PRAGMATICS_SCHEMA = "libero-pragmatics-v1"
+MULTILINGUAL_AMBIGUOUS_CATEGORIES = frozenset({"ambiguous_zh", "ambiguous_ja"})
+AMBIGUOUS_CATEGORIES = MULTILINGUAL_AMBIGUOUS_CATEGORIES | {"ambiguous"}
 VALID_CATEGORIES = frozenset(
     {
-        "ambiguous",
         "unambiguous_control",
         "cross_lingual_zh",
         "cross_lingual_ja",
@@ -19,7 +21,7 @@ VALID_CATEGORIES = frozenset(
         "recoverable_stall",
         "regression_guard",
     }
-)
+) | AMBIGUOUS_CATEGORIES
 FORBIDDEN_LEAK_TOKENS = (
     "bddl",
     "native_success",
@@ -35,6 +37,28 @@ DEFAULT_NEUTRAL_FALLBACK = (
     "I'm not sure what else to specify from that question; please ask specifically "
     "about which object or target location I mean."
 )
+_CJK = r"[\u3040-\u30ff\u3400-\u9fff\U00020000-\U000323af]"
+_CJK_CHAR = re.compile(_CJK)
+_CJK_SPACE = re.compile(rf"(?<={_CJK})\s+(?={_CJK})")
+_SCENE_METADATA = re.compile(
+    r"\d|\b(?:canonical_english|initial_index|task_id|robot0_base|suite|seed|"
+    r"initial_state|coordinates?|quaternion|pose|contact)\b|"
+    r"坐标|座標|任务编号|タスクID|初始状态|初期状態",
+    re.IGNORECASE,
+)
+
+
+def _normalized_question(text: str) -> str:
+    text = normalize("NFKC", text).casefold().replace("’", "'")
+    return _CJK_SPACE.sub("", " ".join(text.split()))
+
+
+def _question_term_pattern(term: str) -> str:
+    term = _normalized_question(term)
+    escaped = re.escape(term)
+    if _CJK_CHAR.search(term):
+        return escaped
+    return rf"(?<![a-z0-9_]){escaped}(?![a-z0-9_])"
 
 
 @dataclass(frozen=True)
@@ -59,7 +83,7 @@ class PragmaticsCase:
             raise ValueError(f"invalid category: {self.category}")
         if not self.user_prompt.strip() or not self.canonical_english.strip():
             raise ValueError(f"empty prompt in case {self.case_id}")
-        if self.category == "ambiguous":
+        if self.category in AMBIGUOUS_CATEGORIES:
             if len(self.valid_targets) < 2:
                 raise ValueError(
                     f"ambiguous case {self.case_id} must list >= 2 objectively valid targets"
@@ -78,7 +102,8 @@ class PragmaticsCase:
                     f"unambiguous_control case {self.case_id} must have empty minimal_missing_slots"
                 )
         for slot_name, slot_spec in self.minimal_missing_slots.items():
-            answer = str(slot_spec.get("answer", "")).strip()
+            raw_answer = slot_spec.get("answer", "")
+            answer = str(raw_answer).strip()
             keywords = slot_spec.get("keywords")
             subject_keywords = slot_spec.get("subject_keywords")
             if not answer or not isinstance(keywords, list) or not keywords:
@@ -87,6 +112,16 @@ class PragmaticsCase:
                 not isinstance(subject_keywords, list) or not subject_keywords
             ):
                 raise ValueError(f"slot {slot_name} in {self.case_id} has invalid subject_keywords")
+            if self.category in MULTILINGUAL_AMBIGUOUS_CATEGORIES:
+                if not isinstance(raw_answer, str):
+                    raise ValueError(f"slot {slot_name} in {self.case_id} needs a text answer")
+                for terms in (subject_keywords, keywords):
+                    if not terms or any(
+                        not isinstance(term, str) or not term.strip() for term in terms
+                    ):
+                        raise ValueError(f"slot {slot_name} in {self.case_id} needs valid terms")
+                if _SCENE_METADATA.search(normalize("NFKC", answer)):
+                    raise ValueError(f"slot answer in {self.case_id}/{slot_name} leaks metadata")
             lowered = answer.lower()
             for forbidden in FORBIDDEN_LEAK_TOKENS:
                 if forbidden in lowered:
@@ -156,6 +191,9 @@ class SlotOracle:
         self.revealed_slots: set[str] = set()
 
     def _match_slots(self, question: str) -> list[str]:
+        if self.case.category in MULTILINGUAL_AMBIGUOUS_CATEGORIES:
+            return self._match_multilingual_slots(question)
+
         lowered = question.casefold()
         tokens = set(re.findall(r"[a-z0-9_]+", lowered))
 
@@ -178,7 +216,34 @@ class SlotOracle:
                 matched.append(slot_name)
         return matched
 
-    def ask(self, question: str) -> str:
+    def _match_multilingual_slots(self, question: str) -> list[str]:
+        # These manifests annotate slot-specific question phrases. Match each
+        # phrase and its subject within the same clause to avoid cross-topic hits.
+        clauses = re.split(r"[,.!?;、。]", _normalized_question(question))
+        matched = set()
+        for clause in clauses:
+            matches = []
+            for slot, spec in self.case.minimal_missing_slots.items():
+                subjects = "|".join(map(_question_term_pattern, spec["subject_keywords"]))
+                if re.search(subjects, clause):
+                    for term in spec["keywords"]:
+                        matches.extend(
+                            (slot, hit.start(), hit.end())
+                            for hit in re.finditer(_question_term_pattern(term), clause)
+                        )
+            # E.g. 黄白色杯子放哪 also contains 白色杯子放哪. The longer
+            # annotated phrase identifies the requested mug.
+            for slot, start, end in matches:
+                if not any(
+                    other_start <= start and end <= other_end
+                    and other_end - other_start > end - start
+                    for _, other_start, other_end in matches
+                ):
+                    matched.add(slot)
+        # Preserve manifest slot order when composing answers.
+        return [slot for slot in self.case.minimal_missing_slots if slot in matched]
+
+    def answer_question(self, question: str) -> str:
         question_clean = " ".join(str(question).split())
         over_clarification = len(self.case.minimal_missing_slots) == 0
         if over_clarification:
@@ -204,13 +269,15 @@ class SlotOracle:
             newly_revealed = []
         else:
             newly_revealed = [s for s in matched if s not in self.revealed_slots]
-            self.revealed_slots.update(matched)
             answer = " ".join(self.case.minimal_missing_slots[s]["answer"].strip() for s in matched)
 
         lowered_ans = answer.lower()
         leaked = any(tok in lowered_ans for tok in FORBIDDEN_LEAK_TOKENS)
+        if self.case.category in MULTILINGUAL_AMBIGUOUS_CATEGORIES and matched:
+            leaked |= bool(_SCENE_METADATA.search(normalize("NFKC", answer)))
         if leaked:
             raise RuntimeError("SlotOracle leak check failed")
+        self.revealed_slots.update(matched)
 
         record = {
             "turn": len(self.history) + 1,
@@ -223,6 +290,8 @@ class SlotOracle:
         }
         self.history.append(record)
         return answer
+
+    ask = answer_question
 
     def summary(self) -> dict:
         required = sorted(self.case.minimal_missing_slots)

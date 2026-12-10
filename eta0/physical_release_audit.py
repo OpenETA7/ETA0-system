@@ -29,6 +29,13 @@ DEFAULT_OPEN_TARGET_M = 0.04
 DEFAULT_MIN_OPENNESS = 0.95
 DEFAULT_MAX_LIN_VEL_MPS = 0.01
 DEFAULT_MAX_ANG_VEL_RADPS = 0.05
+DEFAULT_RETRACT_Z_M = 0.03
+
+_RETRACT_SECONDS = 0.5
+_SETTLE_SECONDS = 0.5
+_MAX_RETRACT_JOINT_STEP_RAD = 0.002
+_JACOBIAN_DAMPING = 0.01
+CONTACT_FAILURE = "robot_target_contact_persists"
 
 _ROBOT_PREFIXES = ("robot0_", "gripper0_")
 _STATIC_EXCLUSIONS = ("world", "floor", "table", "wall", "mount", "arena")
@@ -264,7 +271,232 @@ def _forward_sim(sim: Any, model: Any, data: Any) -> None:
         mujoco.mj_forward(model, data)
 
 
-def run_mujoco_release_audit(
+def _release_stepper(
+    sim,
+    model,
+    data,
+    arm_qpos_idx,
+    arm_qvel_idx,
+    arm_act_idx,
+    gripper_act_idx,
+    *,
+    kp,
+    kd,
+    open_target_m,
+):
+    ctrlrange = np.asarray(model.actuator_ctrlrange, dtype=float)
+    ctrllimited = getattr(model, "actuator_ctrllimited", None)
+    open_targets = _open_gripper_targets(model, gripper_act_idx, open_target_m)
+
+    def step(q_target):
+        q = np.asarray(data.qpos[arm_qpos_idx], dtype=float)
+        qd = np.asarray(data.qvel[arm_qvel_idx], dtype=float)
+        bias = np.asarray(data.qfrc_bias[arm_qvel_idx], dtype=float)
+        tau = bias + float(kp) * (q_target - q) - float(kd) * qd
+        for idx_pos, aid in enumerate(arm_act_idx):
+            val = float(tau[idx_pos])
+            lo, hi = float(ctrlrange[aid, 0]), float(ctrlrange[aid, 1])
+            limited = True if ctrllimited is None else bool(ctrllimited[aid])
+            if limited and hi > lo:
+                val = float(np.clip(val, lo, hi))
+            data.ctrl[aid] = val
+        for idx_pos, aid in enumerate(gripper_act_idx):
+            data.ctrl[aid] = float(open_targets[idx_pos])
+        _step_substep(sim, model, data)
+
+    return step
+
+
+def _timestep(model):
+    dt = float(getattr(getattr(model, "opt", None), "timestep", 0.002))
+    return dt if math.isfinite(dt) and dt > 0 else 0.002
+
+
+def _retract_kinematics(sim, model, data, robot):
+    """Return a raw Jacobian function, frame ID and world positions for the gripper."""
+    try:
+        import mujoco
+    except ImportError:
+        return None
+
+    jac_site = getattr(mujoco, "mj_jacSite", None)
+    if callable(jac_site) and hasattr(data, "site_xpos"):
+        site_id = getattr(robot, "eef_site_id", None)
+        if site_id is None:
+            from eta0_sim.observation import EEF_SITE
+
+            site_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_SITE, EEF_SITE)
+        if 0 <= site_id < len(data.site_xpos):
+            return jac_site, int(site_id), data.site_xpos
+
+    jac_body = getattr(mujoco, "mj_jacBody", None)
+    if callable(jac_body) and hasattr(data, "xpos"):
+        for body_id in range(int(model.nbody)):
+            if _obj_name(sim, model, "body", body_id) in {"gripper0_eef", "robot0_right_hand"}:
+                return jac_body, body_id, data.xpos
+    return None
+
+
+def _arm_joint_limits(model, arm_qpos_idx, arm_qvel_idx):
+    joint_by_qpos = {int(qpos_idx): joint_id for joint_id, qpos_idx in enumerate(model.jnt_qposadr)}
+    joint_ids = [joint_by_qpos[i] for i in arm_qpos_idx]
+    if any(
+        int(model.jnt_type[joint_id]) != 3 or int(model.jnt_dofadr[joint_id]) != dof_idx
+        for joint_id, dof_idx in zip(joint_ids, arm_qvel_idx, strict=True)
+    ):
+        raise ValueError("retract requires scalar arm hinge joints")
+    limits = np.asarray(model.jnt_range[joint_ids], dtype=float)
+    limited = np.asarray(model.jnt_limited[joint_ids], dtype=bool)
+    if not np.isfinite(limits[limited]).all() or np.any(limits[limited, 0] > limits[limited, 1]):
+        raise ValueError("invalid arm joint limits")
+    return np.where(limited, limits[:, 0], -np.inf), np.where(limited, limits[:, 1], np.inf)
+
+
+def run_post_release_retract_diagnostic(
+    adapter: Any,
+    audit: dict[str, Any],
+    *,
+    retract_z_m: float = DEFAULT_RETRACT_Z_M,
+    kp: float = DEFAULT_KP,
+    kd: float = DEFAULT_KD,
+    open_target_m: float = DEFAULT_OPEN_TARGET_M,
+    min_openness: float = DEFAULT_MIN_OPENNESS,
+    max_lin_vel_mps: float = DEFAULT_MAX_LIN_VEL_MPS,
+    max_ang_vel_radps: float = DEFAULT_MAX_ANG_VEL_RADPS,
+) -> dict[str, Any]:
+    """Measure a vertical retract from the live simulator's post-audit state.
+
+    The caller must supply the audit just performed on this simulator. The follow-up advances
+    physics only for eligible contact failures and leaves the supplied audit unchanged.
+    """
+    if audit.get("strict_release_pass") is True:
+        return {"status": "skipped_already_passed"}
+    if audit.get("strict_release_pass") is not False:
+        return {"status": "skipped_no_standard_audit"}
+    reasons = audit.get("failure_reasons", [])
+    if CONTACT_FAILURE not in reasons or audit.get("predicate_after") is not True:
+        return {"status": "skipped_ineligible_failure"}
+
+    result: dict[str, Any] = {
+        "retract_z_m": None,
+        "retract_substeps": 0,
+        "settle_substeps": 0,
+        "contact_before_retract": audit.get("contact_after"),
+        "contact_after_retract": None,
+        "max_lin_vel_after_retract": None,
+        "max_ang_vel_after_retract": None,
+        "predicate_after_retract": None,
+        "retract_release_pass": None,
+        "recovered_from_grazing": False,
+    }
+    try:
+        retract_z_m = float(retract_z_m)
+        result["retract_z_m"] = retract_z_m if math.isfinite(retract_z_m) else None
+        if not math.isfinite(retract_z_m) or retract_z_m <= 0:
+            raise ValueError("retract_z_m must be finite and positive")
+        inner = getattr(adapter, "adapter", adapter)
+        env = inner.env
+        sim = env.sim
+        robot = env.robots[0]
+        model, data = _raw_model_data(sim)
+        kinematics = _retract_kinematics(sim, model, data, robot)
+        if kinematics is None:
+            return {**result, "status": "skipped_no_jacobian"}
+        jacobian, frame_id, positions = kinematics
+
+        arm_qpos_idx = [int(i) for i in robot._ref_joint_pos_indexes]
+        arm_qvel_idx = [int(i) for i in robot._ref_joint_vel_indexes]
+        arm_act_idx = [int(i) for i in robot._ref_joint_actuator_indexes]
+        gripper_act_idx = [_actuator_id(sim, model, n) for n in robot.gripper.actuators]
+        lower, upper = _arm_joint_limits(model, arm_qpos_idx, arm_qvel_idx)
+        q_target = np.asarray(data.qpos[arm_qpos_idx], dtype=float).copy()
+        step_limit = _MAX_RETRACT_JOINT_STEP_RAD
+        if not np.isfinite(q_target).all() or np.any(
+            np.abs(np.clip(q_target, lower, upper) - q_target) > step_limit
+        ):
+            raise ValueError("arm starts too far outside joint limits")
+        step = _release_stepper(
+            sim,
+            model,
+            data,
+            arm_qpos_idx,
+            arm_qvel_idx,
+            arm_act_idx,
+            gripper_act_idx,
+            kp=kp,
+            kd=kd,
+            open_target_m=open_target_m,
+        )
+        dt = _timestep(model)
+        retract_steps = max(1, round(_RETRACT_SECONDS / dt))
+        settle_steps = max(1, round(_SETTLE_SECONDS / dt))
+        jacp = np.zeros((3, len(data.qvel)), dtype=float)
+        jacr = np.zeros_like(jacp)
+        damping = _JACOBIAN_DAMPING**2 * np.eye(6)
+        twist = np.zeros(6, dtype=float)
+
+        _forward_sim(sim, model, data)
+        z_before = float(positions[frame_id, 2])
+        previous_blend = 0.0
+        for i in range(1, retract_steps + 1):
+            # Quintic interpolation starts and ends at zero Cartesian velocity and acceleration.
+            t = i / retract_steps
+            blend = t**3 * (10 + t * (-15 + 6 * t))
+            twist[2] = retract_z_m * (blend - previous_blend)
+            previous_blend = blend
+            jacobian(model, data, jacp, jacr, frame_id)
+            # Request world +Z motion while minimizing horizontal drift and wrist rotation.
+            jac = np.vstack((jacp[:, arm_qvel_idx], jacr[:, arm_qvel_idx]))
+            if not np.isfinite(jac).all():
+                raise ValueError("non-finite wrist Jacobian")
+            delta_q = jac.T @ np.linalg.solve(jac @ jac.T + damping, twist)
+            if not np.isfinite(delta_q).all():
+                raise ValueError("non-finite wrist motion")
+            delta_q *= step_limit / max(step_limit, float(np.max(np.abs(delta_q))))
+            q_target = np.clip(q_target + delta_q, lower, upper)
+            step(q_target)
+            result["retract_substeps"] = i
+            # mj_step leaves derived Cartesian kinematics at the pre-integration state.
+            _forward_sim(sim, model, data)
+
+        for i in range(1, settle_steps + 1):
+            step(q_target)
+            result["settle_substeps"] = i
+        _forward_sim(sim, model, data)
+        achieved_z = float(positions[frame_id, 2]) - z_before
+        if not math.isfinite(achieved_z) or not np.isfinite(data.qvel).all():
+            raise ValueError("non-finite simulator state after retract")
+        robot_bodies, target_bodies = _classify_bodies(sim, model)
+        contacts = _active_robot_target_contacts(sim, model, data, robot_bodies, target_bodies)
+        max_lin, max_ang, _ = _max_target_velocities(sim, model, data, robot_bodies)
+        width = _gripper_width_m(sim, model, data, getattr(inner, "p", None))
+        openness = width / (2.0 * open_target_m)
+        predicate = bool(env.check_success())
+        passed = (
+            math.isfinite(openness)
+            and openness >= min_openness
+            and not contacts
+            and max_lin < max_lin_vel_mps
+            and max_ang < max_ang_vel_radps
+            and predicate
+        )
+        return {
+            **result,
+            "status": "audited",
+            "achieved_retract_z_m": round(achieved_z, 6),
+            "openness_after_retract": round(openness, 4) if math.isfinite(openness) else None,
+            "contact_after_retract": len(contacts),
+            "max_lin_vel_after_retract": round(max_lin, 6),
+            "max_ang_vel_after_retract": round(max_ang, 6),
+            "predicate_after_retract": predicate,
+            "retract_release_pass": passed,
+            "recovered_from_grazing": passed and reasons == [CONTACT_FAILURE],
+        }
+    except Exception as exc:
+        return {**result, "status": "error", "error_type": type(exc).__name__, "error": str(exc)}
+
+
+def run_physical_release_audit(
     adapter: Any,
     *,
     hold_seconds: float = DEFAULT_HOLD_SECONDS,
@@ -274,11 +506,14 @@ def run_mujoco_release_audit(
     min_openness: float = DEFAULT_MIN_OPENNESS,
     max_lin_vel_mps: float = DEFAULT_MAX_LIN_VEL_MPS,
     max_ang_vel_radps: float = DEFAULT_MAX_ANG_VEL_RADPS,
+    retract_z_m: float = 0.0,
+    enable_retract_diagnostic: bool = False,
 ) -> dict[str, Any]:
     """Execute the 1.5s gravity-compensated PD release audit on a live MuJoCo LIBERO adapter.
 
     Always returns a JSON-serializable audit dictionary and never mutates the episode's native
     success label. Returns ``status='skipped'`` when no live MuJoCo simulator is attached.
+    The opt-in follow-up uses a 3 cm lift when ``retract_z_m`` is left at zero.
     """
     inner = getattr(adapter, "adapter", adapter)
     env = getattr(inner, "env", None)
@@ -302,9 +537,7 @@ def run_mujoco_release_audit(
         arm_act_idx = [int(i) for i in robot._ref_joint_actuator_indexes]
         gripper_act_idx = [_actuator_id(sim, model, n) for n in robot.gripper.actuators]
 
-        dt = float(getattr(getattr(model, "opt", None), "timestep", 0.002))
-        if not math.isfinite(dt) or dt <= 0:
-            dt = 0.002
+        dt = _timestep(model)
         n_substeps = max(1, int(round(float(hold_seconds) / dt)))
         max_width_m = 2.0 * float(open_target_m)
 
@@ -321,25 +554,21 @@ def run_mujoco_release_audit(
         predicate_before = bool(env.check_success())
 
         q_term = np.asarray(data.qpos[arm_qpos_idx], dtype=float).copy()
-        ctrlrange = np.asarray(model.actuator_ctrlrange, dtype=float)
-        ctrllimited = getattr(model, "actuator_ctrllimited", None)
-        open_targets = _open_gripper_targets(model, gripper_act_idx, open_target_m)
+        step = _release_stepper(
+            sim,
+            model,
+            data,
+            arm_qpos_idx,
+            arm_qvel_idx,
+            arm_act_idx,
+            gripper_act_idx,
+            kp=kp,
+            kd=kd,
+            open_target_m=open_target_m,
+        )
 
         for _ in range(n_substeps):
-            q = np.asarray(data.qpos[arm_qpos_idx], dtype=float)
-            qd = np.asarray(data.qvel[arm_qvel_idx], dtype=float)
-            bias = np.asarray(data.qfrc_bias[arm_qvel_idx], dtype=float)
-            tau = bias + float(kp) * (q_term - q) - float(kd) * qd
-            for idx_pos, aid in enumerate(arm_act_idx):
-                val = float(tau[idx_pos])
-                lo, hi = float(ctrlrange[aid, 0]), float(ctrlrange[aid, 1])
-                limited = True if ctrllimited is None else bool(ctrllimited[aid])
-                if limited and hi > lo:
-                    val = float(np.clip(val, lo, hi))
-                data.ctrl[aid] = val
-            for idx_pos, aid in enumerate(gripper_act_idx):
-                data.ctrl[aid] = float(open_targets[idx_pos])
-            _step_substep(sim, model, data)
+            step(q_term)
 
         _forward_sim(sim, model, data)
 
@@ -357,7 +586,7 @@ def run_mujoco_release_audit(
         if not (math.isfinite(openness_after) and openness_after >= float(min_openness)):
             failure_reasons.append("gripper_not_fully_open")
         if len(contacts_after) > 0:
-            failure_reasons.append("robot_target_contact_persists")
+            failure_reasons.append(CONTACT_FAILURE)
         if not (math.isfinite(max_lin) and max_lin < float(max_lin_vel_mps)):
             failure_reasons.append("target_linear_velocity_exceeded")
         if not (math.isfinite(max_ang) and max_ang < float(max_ang_vel_radps)):
@@ -365,7 +594,7 @@ def run_mujoco_release_audit(
         if not predicate_after:
             failure_reasons.append("native_predicate_failed_after_release")
 
-        return {
+        audit = {
             "schema_version": AUDIT_SCHEMA,
             "status": "audited",
             "strict_release_pass": len(failure_reasons) == 0,
@@ -401,3 +630,20 @@ def run_mujoco_release_audit(
             "error": str(exc),
             "strict_release_pass": None,
         }
+
+    if enable_retract_diagnostic:
+        audit["retract_diagnostic"] = run_post_release_retract_diagnostic(
+            adapter,
+            audit,
+            retract_z_m=DEFAULT_RETRACT_Z_M if retract_z_m == 0.0 else retract_z_m,
+            kp=kp,
+            kd=kd,
+            open_target_m=open_target_m,
+            min_openness=min_openness,
+            max_lin_vel_mps=max_lin_vel_mps,
+            max_ang_vel_radps=max_ang_vel_radps,
+        )
+    return audit
+
+
+run_mujoco_release_audit = run_physical_release_audit
