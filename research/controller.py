@@ -38,7 +38,9 @@ by the user or confirmed in clarification answers. Otherwise distinguish objects
 appearance or landmark proximity.
 Only return {"question":"..."} if genuinely missing user intent prevents a unique specification:
 1. Multiple visible objects match the requested object (ask which one using visible landmarks).
-2. Multiple parts of a single fixture match (e.g., top/middle/bottom drawer — ask which part).
+2. Multiple parts or compartments of a single fixture or container match
+   (e.g., top/middle/bottom drawer, or front/back compartment of a storage organizer —
+   ask which specific part or compartment; never leave "a compartment" or "the drawer" unresolved).
 3. Multiple objects must be assigned to multiple destinations with ambiguous pairing
    (e.g., "put each cup onto a coaster" when >=2 distinct items and >=2 destinations exist —
    ask which object goes onto which destination; never guess a pairing or invent unseen objects).
@@ -60,7 +62,9 @@ by the user or confirmed in clarification answers. Otherwise distinguish objects
 appearance or landmark proximity.
 Invoke ask_clarification ONLY if genuinely missing user intent prevents a unique specification:
 1. Multiple visible objects match the requested object (ask which one using visible landmarks).
-2. Multiple parts of a single fixture match (e.g., top/middle/bottom drawer — ask which part).
+2. Multiple parts or compartments of a single fixture or container match
+   (e.g., top/middle/bottom drawer, or front/back compartment of a storage organizer —
+   ask which specific part or compartment; never leave "a compartment" or "the drawer" unresolved).
 3. Multiple objects must be assigned to multiple destinations with ambiguous pairing
    (e.g., "put each cup onto a coaster" when >=2 distinct items and >=2 destinations exist —
    ask which object goes onto which destination; never guess a pairing or invent unseen objects).
