@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 import time
 from pathlib import Path
 
@@ -21,6 +20,7 @@ from eta0.request_harness import (
     parse_preparation,
 )
 from research.config import ResearchConfig
+from research.router import classify_route
 from research.xml_tools import feedback_xml, parse_xml_tool_call
 
 PRAGMATIC_BRIEF_JSON = """Prepare one complete robot task before autonomous execution.
@@ -110,63 +110,6 @@ CAMERA_FRAME_NOTICE = (
     "Camera image left/right may be reversed relative to the robot0_base task reference frame "
     "(see external RGB vs measured pose). Verify orientation and contact from live observations."
 )
-
-# Canonical unambiguous LIBERO spatial/object/goal verbs & disambiguators.
-_UNDERSPECIFIED_PATTERNS = (
-    re.compile(r"\bpick\s+up\s+the\s+black\s+bowl\s+and\b", re.I),
-    re.compile(r"\b(?:put|place|move)\s+the\s+black\s+bowl\s+(?:on|onto)\s+the\s+plate\b", re.I),
-    re.compile(r"\b(?:pick up|put|place|move)\s+the\s+mug\s+(?:and|on|in|into|onto)\b", re.I),
-    re.compile(r"\beach\s+(?:mug|bowl|pot|cup|object)\b", re.I),
-    re.compile(
-        r"\b(?:on|in|into|onto)\s+a\s+(?:plate|drawer|shelf|rack|basket|compartment)\b", re.I
-    ),
-    re.compile(r"\b(?:open|close)\s+the\s+drawer\b", re.I),
-    re.compile(r"\b(?:that|this)\s+(?:bowl|mug|bottle|box|can|drawer|pot)\b", re.I),
-    re.compile(r"\bput\s+it\s+(?:away|there|over there)\b", re.I),
-)
-_INDIRECT_MARKERS = (
-    re.compile(
-        r"\b(?:can you|could you|would you|please help|get ready|make .* ready|tidy up|clear)\b",
-        re.I,
-    ),
-    re.compile(r"\b(?:something|somehow|one of the)\b", re.I),
-)
-
-
-def classify_route(goal: str, *, routing_mode: str = "selective_fast_path") -> dict:
-    """Zero-upper-call router separating clear direct goals from pragmatic requests."""
-    if routing_mode == "always_direct":
-        return {"route": "direct_pass_through", "reasons": ["config_always_direct"]}
-    if routing_mode == "always_upper":
-        return {"route": "upper_prepare", "reasons": ["config_always_upper"]}
-
-    cleaned = " ".join(goal.split())
-    if routing_mode == "ambiguity_only":
-        for pattern in _UNDERSPECIFIED_PATTERNS:
-            if pattern.search(cleaned):
-                return {
-                    "route": "upper_prepare",
-                    "reasons": ["potentially_underspecified_reference"],
-                }
-        return {"route": "direct_pass_through", "reasons": ["no_referential_ambiguity"]}
-
-    reasons = []
-    if any(ord(ch) > 127 for ch in cleaned):
-        reasons.append("non_ascii_or_cross_lingual")
-    for pattern in _UNDERSPECIFIED_PATTERNS:
-        if pattern.search(cleaned):
-            reasons.append("potentially_underspecified_reference")
-            break
-    for pattern in _INDIRECT_MARKERS:
-        if pattern.search(cleaned):
-            reasons.append("indirect_or_colloquial_phrasing")
-            break
-    if "?" in cleaned:
-        reasons.append("interrogative_request")
-    if reasons:
-        return {"route": "upper_prepare", "reasons": reasons}
-    return {"route": "direct_pass_through", "reasons": ["canonical_clear_english"]}
-
 
 def _call_upper_json(chat, messages, budget, log, *, parser, event_prefix):
     max_tokens = 1500
