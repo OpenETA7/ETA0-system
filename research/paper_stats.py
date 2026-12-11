@@ -50,6 +50,10 @@ REPORTS = {
     "rewrite_2027": ("p1-xling10-20261209-seed2027-ambonly-hb42", 2027),
     "p2": ("p2-20261209-context-ablation-seed1234", 1234),
 }
+EXTENSION_REPORTS = {
+    "p3_multilingual_amb12": ("p3-20261211-multilingual-amb12-seed1234-codexvlm", 1234),
+    "p3_stride_sweep": ("p3-20261211-stride-k4-k6-k10-seed1234-codexvlm", 1234),
+}
 CHECKPOINTS = {"pilot_legacy", "pilot_dflash_legacy"}
 Task = tuple[str, int]
 
@@ -212,11 +216,14 @@ def load_reports(
         manifest_by_sha[hashlib.sha256(data).hexdigest()] = (path.name, json.loads(data)["cases"])
     if report_keys is None:
         expected = {outputs / name / "pilot-report.json" for name, _ in REPORTS.values()}
+        allowed_extensions = {
+            outputs / name / "pilot-report.json" for name, _ in EXTENSION_REPORTS.values()
+        }
         found = set(outputs.rglob("pilot-report.json"))
-        if found != expected:
-            raise ValueError(
-                f"Report inventory mismatch, missing={expected - found}, extra={found - expected}"
-            )
+        missing = expected - found
+        extra = found - expected - allowed_extensions
+        if missing or extra:
+            raise ValueError(f"Report inventory mismatch, missing={missing}, extra={extra}")
         report_keys = tuple(REPORTS)
 
     reports = {}
