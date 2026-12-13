@@ -45,12 +45,13 @@ from robodojo_dual.primitives import (
     distance_to_start_mm_deg,
     encode_pil_png,
     mark_point_query,
+    render_log_depth_pil,
 )
 from robodojo_dual.protocol import (
     enforce_runtime_guardrails,
     format_supervisor_directive_xml,
     lower_system_prompt,
-    parse_lower_action_xml,
+    parse_lower_action,
     summarize_tcp_mm,
 )
 from robodojo_dual.supervisor import (
@@ -154,7 +155,9 @@ class DualSystemRunner:
 
         # Immutable static system prompt (100% unchanged across turns for vLLM APC).
         self.static_system_prompt = lower_system_prompt(
-            episode_id, allow_continuous_gripper=config.allow_continuous_gripper
+            episode_id,
+            allow_continuous_gripper=config.allow_continuous_gripper,
+            lower_protocol=config.lower_protocol,
         )
         self.messages: list[dict[str, Any]] = [
             {"role": "system", "content": self.static_system_prompt}
@@ -404,10 +407,33 @@ class DualSystemRunner:
         parts: list[dict[str, Any]] = [
             _text_part("External RGB"),
             encode_pil_png(obs.external_rgb),
-            _text_part("Wrist RGB with measured TCP overlay"),
-            encode_pil_png(overlay),
-            _text_part(context),
         ]
+        if self.config.include_log_depth:
+            qviews = getattr(obs, "query_views", None) or {}
+            ext_view = qviews.get("external")
+            if ext_view is not None and getattr(ext_view, "depth", None) is not None:
+                parts.extend(
+                    [
+                        _text_part("External log-depth display; not a metric depth array"),
+                        encode_pil_png(render_log_depth_pil(ext_view.depth)),
+                    ]
+                )
+            parts.extend([_text_part("Wrist raw RGB"), encode_pil_png(obs.wrist_rgb)])
+            wrist_view = qviews.get("wrist")
+            if wrist_view is not None and getattr(wrist_view, "depth", None) is not None:
+                parts.extend(
+                    [
+                        _text_part("Wrist log-depth display; not a metric depth array"),
+                        encode_pil_png(render_log_depth_pil(wrist_view.depth)),
+                    ]
+                )
+        parts.extend(
+            [
+                _text_part("Wrist RGB with measured TCP overlay"),
+                encode_pil_png(overlay),
+                _text_part(context),
+            ]
+        )
         if self._pending_handoff_banner:
             parts.append(_text_part(self._pending_handoff_banner))
             self._pending_handoff_banner = None
@@ -741,8 +767,9 @@ class DualSystemRunner:
                     raise ValueError(
                         f"incomplete generation: finish_reason={choice.get('finish_reason')!r}"
                     )
-                raw_action = parse_lower_action_xml(
+                raw_action = parse_lower_action(
                     message.get("content") or "",
+                    protocol=self.config.lower_protocol,
                     default_role=default_role,
                     max_downward_step_mm=self.config.max_downward_step_mm,
                     forbid_close_while_descending=self.config.forbid_close_while_descending,

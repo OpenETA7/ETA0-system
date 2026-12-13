@@ -151,27 +151,51 @@ def _extract_assistant_action(message: dict[str, Any]) -> dict[str, Any] | None:
     if not isinstance(content, str):
         return None
     match = _XML_ACTION_RE.search(content)
-    if not match:
+    if match:
+        try:
+            root = ET.fromstring(match.group(0))
+        except ET.ParseError:
+            return None
+        fields = {child.tag: (child.text or "").strip() for child in root if not len(child)}
+        stage = fields.get("stage")
+        if not stage:
+            return None
+        rec: dict[str, Any] = {"stage": stage}
+        if fields.get("role"):
+            rec["role"] = fields["role"]
+        if fields.get("delta_position_mm"):
+            vec = _round_vec(fields["delta_position_mm"].replace(",", " ").split())
+            if vec is not None:
+                rec["delta_mm"] = vec
+        if fields.get("gripper_command"):
+            rec["gripper"] = fields["gripper_command"]
+        if fields.get("camera"):
+            rec["cam"] = fields["camera"]
+        return rec
+
+    # Fallback: Step-2279 pure JSON action object (with optional <think> / code fence).
+    cleaned = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL)
+    if "</think>" in cleaned:
+        cleaned = cleaned.rsplit("</think>", 1)[1]
+    cleaned = cleaned.strip()
+    if cleaned.startswith("```") and cleaned.endswith("```") and "\n" in cleaned:
+        cleaned = cleaned.split("\n", 1)[1].rsplit("```", 1)[0].strip()
+    parsed = _try_parse_json(cleaned)
+    if not isinstance(parsed, dict) or not isinstance(parsed.get("stage"), str):
         return None
-    try:
-        root = ET.fromstring(match.group(0))
-    except ET.ParseError:
-        return None
-    fields = {child.tag: (child.text or "").strip() for child in root if not len(child)}
-    stage = fields.get("stage")
-    if not stage:
-        return None
-    rec: dict[str, Any] = {"stage": stage}
-    if fields.get("role"):
-        rec["role"] = fields["role"]
-    if fields.get("delta_position_mm"):
-        vec = _round_vec(fields["delta_position_mm"].replace(",", " ").split())
+    rec = {"stage": str(parsed["stage"])}
+    if isinstance(parsed.get("role"), str) and parsed["role"]:
+        rec["role"] = parsed["role"]
+    delta_raw = parsed.get("delta_position_mm") or parsed.get("delta_mm")
+    if isinstance(delta_raw, list):
+        vec = _round_vec(delta_raw)
         if vec is not None:
             rec["delta_mm"] = vec
-    if fields.get("gripper_command"):
-        rec["gripper"] = fields["gripper_command"]
-    if fields.get("camera"):
-        rec["cam"] = fields["camera"]
+    grip = parsed.get("gripper_command") or parsed.get("gripper")
+    if isinstance(grip, str) and grip:
+        rec["gripper"] = grip
+    if isinstance(parsed.get("camera"), str) and parsed["camera"]:
+        rec["cam"] = parsed["camera"]
     return rec
 
 

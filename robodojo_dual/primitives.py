@@ -66,6 +66,23 @@ def encode_pil_jpeg(image: Image.Image, *, quality: int = 88) -> dict[str, Any]:
     }
 
 
+def render_log_depth_pil(depth_m: np.ndarray) -> Image.Image:
+    """Render a registered metric depth array (metres) as a log-normalized grayscale RGB image."""
+    arr = np.asarray(depth_m, dtype=np.float32)
+    valid = np.isfinite(arr) & (arr > 1e-4)
+    out = np.zeros(arr.shape[:2], dtype=np.uint8)
+    if np.any(valid):
+        log_d = np.log(np.clip(arr[valid], 1e-4, 1e3))
+        lo = float(np.percentile(log_d, 1.0))
+        hi = float(np.percentile(log_d, 99.0))
+        if hi - lo < 1e-6:
+            scaled = np.full_like(log_d, 128.0)
+        else:
+            scaled = np.clip((log_d - lo) / (hi - lo), 0.0, 1.0) * 255.0
+        out[valid] = np.rint(scaled).astype(np.uint8)
+    return Image.fromarray(out, mode="L").convert("RGB")
+
+
 def _rotation_matrix_to_rotvec_deg(rot: np.ndarray) -> list[float]:
     """Convert a 3x3 rotation matrix to a world axis-angle vector in degrees."""
     r = np.asarray(rot, dtype=float)

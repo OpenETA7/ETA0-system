@@ -123,6 +123,7 @@ DETAILED_INSTRUCTIONS: dict[str, str] = {
 _VALID_MODES = frozenset({"single", "plan_and_ground", "event_dual"})
 _VALID_RECOVERY_POLICIES = frozenset({"hint_only", "hint_and_reset"})
 _VALID_CONTEXT_LAYOUTS = frozenset({"stage_compact", "prefix_stable", "legacy_batch_evict"})
+_VALID_LOWER_PROTOCOLS = frozenset({"xml", "json"})
 
 
 def canonical_task_name(episode_id: str) -> str:
@@ -147,7 +148,9 @@ class DualSystemConfig:
     max_wall_seconds: float = 900.0
     max_upper_wall_ratio: float = 0.45  # Prevent LIBERO-v1-style upper latency starvation
 
-    # Lower executor (ETA0-preview-27B-1204) settings
+    # Lower executor (ETA0-preview-27B-1204 XML / Step-2279 JSON) settings
+    lower_protocol: str = "xml"  # xml | json
+    include_log_depth: bool = False  # Optional 5-image log-depth layout (Step-2279 JSON)
     lower_reasoning_effort: str = "low"  # Critical: avoids 200-412s xhigh thinking loops
     lower_temperature: float = 0.6
     lower_max_tokens: int = 10240
@@ -207,6 +210,11 @@ class DualSystemConfig:
             raise ValueError(
                 f"Unsupported context_layout {self.context_layout!r}; "
                 f"expected one of {sorted(_VALID_CONTEXT_LAYOUTS)}"
+            )
+        if self.lower_protocol not in _VALID_LOWER_PROTOCOLS:
+            raise ValueError(
+                f"Unsupported lower_protocol {self.lower_protocol!r}; "
+                f"expected one of {sorted(_VALID_LOWER_PROTOCOLS)}"
             )
         for name in ("max_lower_calls", "max_actions", "keep_observations", "stage_stride"):
             if getattr(self, name) <= 0:

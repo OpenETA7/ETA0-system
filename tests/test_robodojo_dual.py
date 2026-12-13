@@ -1545,5 +1545,105 @@ def test_harness_v2_auto_clamp_plain_upper_tags_and_relative_anchor_delta(tmp_pa
     assert ga["delta_to_grasp_z_mm"] == -110.0
 
 
+def test_lower_json_protocol_parser_context_and_end_to_end(tmp_path: Path):
+    from robodojo_dual.context import _extract_assistant_action
+    from robodojo_dual.protocol import (
+        format_lower_action_json,
+        lower_system_prompt,
+        parse_lower_action,
+        parse_lower_action_json,
+    )
+
+    # 1. System prompt switches cleanly between XML and JSON modes.
+    json_sys = lower_system_prompt("general_pickup--run1", lower_protocol="json")
+    assert "EXACTLY ONE complete JSON object" in json_sys
+    assert '"stage":"move_to"' in json_sys
+
+    # 2. Parse Step-2279 JSON actions (with <think>, fenced JSON, extra horizon_ticks).
+    move_json = (
+        "<think>pitch top-down first</think>\n"
+        '{"stage":"move_to","observation_id":"obs-1","role":"right",'
+        '"delta_position_mm":[0,0,-25],"delta_rotation_vector_deg":[-30,0,0],'
+        '"gripper_command":"hold","horizon_ticks":30}'
+    )
+    parsed = parse_lower_action(move_json, protocol="json")
+    assert parsed["stage"] == "move_to"
+    assert parsed["delta_mm"] == [0.0, 0.0, -25.0]
+    assert parsed["rotation_vector_deg"] == [-30.0, 0.0, 0.0]
+    roundtrip = json.loads(format_lower_action_json(parsed))
+    assert roundtrip["stage"] == "move_to"
+    assert roundtrip["delta_position_mm"] == [0.0, 0.0, -25.0]
+
+    # Context serializer extracts JSON assistant actions for Block-2 rollovers.
+    extracted = _extract_assistant_action({"role": "assistant", "content": move_json})
+    assert extracted == {
+        "stage": "move_to",
+        "role": "right",
+        "delta_mm": [0.0, 0.0, -25.0],
+        "gripper": "hold",
+    }
+
+    # motion_traj, mark_point, bbox, move_toward_pixel, move_toward_start.
+    traj_json = json.dumps(
+        {
+            "stage": "motion_traj",
+            "schema_version": "interactive-keynodes-mm-rotvec-v1",
+            "observation_id": "obs-1",
+            "role": "left",
+            "gripper_command": "hold",
+            "knots": [
+                {"tick": 0, "position_base_mm": [100, 0, 900], "rotation_vector_deg": [0, 0, 0]},
+                {"tick": 1, "position_base_mm": [100, 0, 870], "rotation_vector_deg": [0, 0, 0]},
+            ],
+        }
+    )
+    traj = parse_lower_action_json(f"```json\n{traj_json}\n```")
+    assert traj["stage"] == "motion_traj"
+    assert len(traj["waypoints"]) == 2
+
+    mp = parse_lower_action_json(
+        '{"stage":"mark_point","observation_id":"obs-1","camera":"wrist","point_xy_px":[120,240]}'
+    )
+    assert mp == {
+        "stage": "mark_point",
+        "observation_id": "obs-1",
+        "camera": "wrist",
+        "pixel": [120, 240],
+    }
+
+    # Guardrails: finish forbidden, plunge rejected unless clamped, close+descend rejected.
+    with pytest.raises(ValueError, match="Do not call finish"):
+        parse_lower_action_json('{"stage":"finish","observation_id":"obs-1"}')
+    with pytest.raises(ValueError, match="Unsafe downward move"):
+        parse_lower_action_json(
+            '{"stage":"move_to","observation_id":"obs-1","role":"right",'
+            '"delta_position_mm":[0,0,-65],"delta_rotation_vector_deg":[0,0,0],"gripper_command":"hold"}'
+        )
+    clamped = parse_lower_action_json(
+        '{"stage":"move_to","observation_id":"obs-1","role":"right",'
+        '"delta_position_mm":[160,0,-80],"delta_rotation_vector_deg":[-45,0,0],"gripper_command":"hold"}',
+        auto_clamp_move_to=True,
+    )
+    assert clamped["delta_mm"][2] >= -40.0
+    assert "_clamped_from" in clamped
+
+    # 3. End-to-end MockRoboDojoEnv dry-run in JSON mode + 5-image log-depth layout.
+    rc = cli_main(
+        [
+            "--dry-run",
+            "--lower-protocol",
+            "json",
+            "--include-log-depth",
+            "--output-dir",
+            str(tmp_path / "json_dry_run"),
+        ]
+    )
+    assert rc == 0
+    res = json.loads((tmp_path / "json_dry_run" / "RESULT.json").read_text(encoding="utf-8"))
+    assert res["success"] is True
+    assert res["reason"] == "native_success"
+
+
+
 
 

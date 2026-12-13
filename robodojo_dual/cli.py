@@ -315,45 +315,47 @@ def _run_dry_demo(config: DualSystemConfig, output_dir: Path) -> None:
         xyz = right["xyz_mm"]
         tx, ty, tz = [round(v * 1000.0, 1) for v in env.target_xyz_m]
 
+        def _emit(
+            delta: list[float],
+            rot: list[float],
+            grip: str,
+        ) -> str:
+            if config.lower_protocol == "json":
+                return json.dumps(
+                    {
+                        "stage": "move_to",
+                        "observation_id": obs_id,
+                        "role": "right",
+                        "delta_position_mm": delta,
+                        "delta_rotation_vector_deg": rot,
+                        "gripper_command": grip,
+                    },
+                    separators=(",", ":"),
+                )
+            d_str = f"{delta[0]:.1f} {delta[1]:.1f} {delta[2]:.1f}"
+            r_str = f"{rot[0]:.1f} {rot[1]:.1f} {rot[2]:.1f}"
+            return (
+                f"<action><stage>move_to</stage><observation_id>{obs_id}</observation_id>"
+                "<role>right</role>"
+                f"<delta_position_mm>{d_str}</delta_position_mm>"
+                f"<delta_rotation_vector_deg>{r_str}</delta_rotation_vector_deg>"
+                f"<gripper_command>{grip}</gripper_command></action>"
+            )
+
         if pitch > 5.0:
-            xml = (
-                f"<action><stage>move_to</stage><observation_id>{obs_id}</observation_id>"
-                "<role>right</role><delta_position_mm>0 0 0</delta_position_mm>"
-                "<delta_rotation_vector_deg>-30 0 0</delta_rotation_vector_deg>"
-                "<gripper_command>hold</gripper_command></action>"
-            )
+            reply_txt = _emit([0.0, 0.0, 0.0], [-30.0, 0.0, 0.0], "hold")
         elif not env.gripper_open["right"]:
-            xml = (
-                f"<action><stage>move_to</stage><observation_id>{obs_id}</observation_id>"
-                "<role>right</role><delta_position_mm>0 0 80</delta_position_mm>"
-                "<delta_rotation_vector_deg>0 0 0</delta_rotation_vector_deg>"
-                "<gripper_command>hold</gripper_command></action>"
-            )
+            reply_txt = _emit([0.0, 0.0, 80.0], [0.0, 0.0, 0.0], "hold")
         elif abs(xyz[0] - tx) > 8.0 or abs(xyz[1] - ty) > 8.0:
             dx = max(-80.0, min(80.0, tx - xyz[0]))
             dy = max(-80.0, min(80.0, ty - xyz[1]))
-            xml = (
-                f"<action><stage>move_to</stage><observation_id>{obs_id}</observation_id>"
-                f"<role>right</role><delta_position_mm>{dx:.1f} {dy:.1f} 0</delta_position_mm>"
-                "<delta_rotation_vector_deg>0 0 0</delta_rotation_vector_deg>"
-                "<gripper_command>hold</gripper_command></action>"
-            )
+            reply_txt = _emit([dx, dy, 0.0], [0.0, 0.0, 0.0], "hold")
         elif xyz[2] > tz + 14.0:
             dz = max(-30.0, (tz + 10.0) - xyz[2])
-            xml = (
-                f"<action><stage>move_to</stage><observation_id>{obs_id}</observation_id>"
-                f"<role>right</role><delta_position_mm>0 0 {dz:.1f}</delta_position_mm>"
-                "<delta_rotation_vector_deg>0 0 0</delta_rotation_vector_deg>"
-                "<gripper_command>hold</gripper_command></action>"
-            )
+            reply_txt = _emit([0.0, 0.0, dz], [0.0, 0.0, 0.0], "hold")
         else:
-            xml = (
-                f"<action><stage>move_to</stage><observation_id>{obs_id}</observation_id>"
-                "<role>right</role><delta_position_mm>0 0 0</delta_position_mm>"
-                "<delta_rotation_vector_deg>0 0 0</delta_rotation_vector_deg>"
-                "<gripper_command>close</gripper_command></action>"
-            )
-        return {"choices": [{"finish_reason": "stop", "message": {"content": xml}}]}
+            reply_txt = _emit([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], "close")
+        return {"choices": [{"finish_reason": "stop", "message": {"content": reply_txt}}]}
 
     res = run_dual_episode(
         benchmark=env,
@@ -401,6 +403,18 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Pin initial external RGB frame into Episode-Static Block 1.",
     )
+    parser.add_argument(
+        "--lower-protocol",
+        choices=["xml", "json"],
+        default=None,
+        help="Override lower-executor wire protocol (xml for 1204, json for Step-2279).",
+    )
+    parser.add_argument(
+        "--include-log-depth",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Include external/wrist log-depth + wrist raw RGB (5-image Step-2279 layout).",
+    )
     args = parser.parse_args(argv)
 
     cfg = load_config(args.config)
@@ -411,6 +425,10 @@ def main(argv: list[str] | None = None) -> int:
         overrides["stage_stride"] = args.stage_stride
     if args.include_init_image is not None:
         overrides["include_init_image"] = args.include_init_image
+    if args.lower_protocol is not None:
+        overrides["lower_protocol"] = args.lower_protocol
+    if args.include_log_depth is not None:
+        overrides["include_log_depth"] = args.include_log_depth
     if overrides:
         cfg = replace(cfg, **overrides)
         cfg.validate()

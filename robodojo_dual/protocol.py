@@ -45,27 +45,49 @@ _CAMERAS = frozenset({"external", "wrist"})
 
 _PROMPT_DIR = Path(__file__).resolve().parent / "prompts"
 STATIC_LOWER_SYSTEM_PROMPT = (_PROMPT_DIR / "lower_h81_system.txt").read_text(encoding="utf-8")
+STATIC_LOWER_JSON_SYSTEM_PROMPT = (_PROMPT_DIR / "lower_h81_json_system.txt").read_text(
+    encoding="utf-8"
+)
 
 
-def lower_system_prompt(episode_id: str, *, allow_continuous_gripper: bool = False) -> str:
+def lower_system_prompt(
+    episode_id: str,
+    *,
+    allow_continuous_gripper: bool = False,
+    lower_protocol: str = "xml",
+) -> str:
     """Build the 100% immutable static system prompt for one RoboDojo task (APC-safe)."""
+    if lower_protocol not in ("xml", "json"):
+        raise ValueError(f"Unsupported lower_protocol {lower_protocol!r}; expected 'xml' or 'json'")
     task = canonical_task_name(episode_id)
-    parts = [STATIC_LOWER_SYSTEM_PROMPT.rstrip()]
+    base_prompt = (
+        STATIC_LOWER_JSON_SYSTEM_PROMPT if lower_protocol == "json" else STATIC_LOWER_SYSTEM_PROMPT
+    )
+    parts = [base_prompt.rstrip()]
     if allow_continuous_gripper:
-        parts.append(
-            "## Optional Continuous Gripper Control\n"
-            "When grasping wide rigid blocks/objects, you may optionally include "
-            "`<gripper_openness>0.35</gripper_openness>` (float in [0.0, 1.0]) on `move_to` "
-            "or `gripper_control` to close firmly without over-squeezing."
-        )
+        if lower_protocol == "json":
+            parts.append(
+                "## Optional Continuous Gripper Control\n"
+                "When grasping wide rigid blocks/objects, you may optionally include "
+                '`"gripper_openness": 0.35` (float in [0.0, 1.0]) on `move_to` '
+                "or `gripper_control` to close firmly without over-squeezing."
+            )
+        else:
+            parts.append(
+                "## Optional Continuous Gripper Control\n"
+                "When grasping wide rigid blocks/objects, you may optionally include "
+                "`<gripper_openness>0.35</gripper_openness>` (float in [0.0, 1.0]) on `move_to` "
+                "or `gripper_control` to close firmly without over-squeezing."
+            )
     detail = DETAILED_INSTRUCTIONS.get(task, "")
     if detail:
         parts.append(detail)
     if task in SINGLE_ARM_TASKS:
+        role_hint = '`"role"`' if lower_protocol == "json" else "`<role>`"
         parts.append(
             "SINGLE-ARM LOCK: Choose ONE arm at the start (prefer the arm assigned by "
-            "<supervisor_directive> or closest to the target) and keep using THAT SAME <role> "
-            "for the entire episode."
+            "<supervisor_directive> or closest to the target) and keep using THAT SAME "
+            f"{role_hint} for the entire episode."
         )
     if task in RETURN_TO_ORIGIN_TASKS:
         parts.append(
@@ -405,6 +427,387 @@ def parse_lower_action_xml(
         }
 
     raise ValueError(f"unsupported <stage>: {stage!r}")
+
+
+def _json_pick(obj: dict[str, Any], *names: str, required: bool = True) -> Any:
+    for name in names:
+        if name in obj and obj[name] is not None:
+            val = obj[name]
+            if isinstance(val, str):
+                val = val.strip()
+                if not val:
+                    continue
+            return val
+    if required:
+        raise ValueError(f"missing required JSON field: {' or '.join(names)}")
+    return None
+
+
+def _parse_json_float_vec(raw: Any, length: int, name: str) -> list[float]:
+    if isinstance(raw, str):
+        return _parse_float_vec(raw, length, name)
+    if not isinstance(raw, (list, tuple)) or len(raw) != length:
+        raise ValueError(f"{name} requires {length} numbers, got {raw!r}")
+    vals: list[float] = []
+    for item in raw:
+        if isinstance(item, bool):
+            raise ValueError(f"boolean not allowed in {name}: {item!r}")
+        val = float(item)
+        if not math.isfinite(val):
+            raise ValueError(f"non-finite value in {name}: {item!r}")
+        vals.append(val)
+    return vals
+
+
+def _parse_json_int_vec(raw: Any, length: int, name: str) -> list[int]:
+    return [int(round(v)) for v in _parse_json_float_vec(raw, length, name)]
+
+
+def _parse_json_openness(
+    obj: dict[str, Any], *, allow_continuous_gripper: bool
+) -> float | None:
+    raw = _json_pick(obj, "gripper_openness", "openness", required=False)
+    if raw is None:
+        return None
+    if not allow_continuous_gripper:
+        raise ValueError(
+            "continuous gripper_openness is disabled in this environment; use open/close/hold"
+        )
+    if isinstance(raw, bool):
+        raise ValueError(f"gripper_openness must be a float in [0.0, 1.0], got {raw!r}")
+    val = float(raw)
+    if not math.isfinite(val) or not (0.0 <= val <= 1.0):
+        raise ValueError(f"gripper_openness must be in [0.0, 1.0], got {raw!r}")
+    return round(val, 4)
+
+
+def _extract_single_json_object(text: str) -> dict[str, Any]:
+    cleaned = text.strip()
+    if cleaned.startswith("```") and cleaned.endswith("```") and "\n" in cleaned:
+        cleaned = cleaned.split("\n", 1)[1].rsplit("```", 1)[0].strip()
+    if not cleaned:
+        raise ValueError("empty JSON model reply")
+    decoder = json.JSONDecoder()
+    start = cleaned.find("{")
+    if start < 0:
+        raise ValueError("expected a single JSON object {...}, found no '{'")
+    if cleaned[:start].strip():
+        raise ValueError("unexpected leading text before JSON action object")
+    try:
+        obj, end = decoder.raw_decode(cleaned, start)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"malformed JSON action: {exc}") from exc
+    if cleaned[end:].strip():
+        raise ValueError("unexpected trailing text after JSON action object")
+    if not isinstance(obj, dict):
+        raise ValueError(f"expected JSON object for action, got {type(obj).__name__}")
+    return obj
+
+
+def parse_lower_action_json(
+    content: str,
+    *,
+    default_role: str | None = None,
+    max_downward_step_mm: float = 40.0,
+    forbid_close_while_descending: bool = True,
+    allow_continuous_gripper: bool = False,
+    auto_clamp_move_to: bool = False,
+) -> dict[str, Any]:
+    """Parse Step-2279 native single-JSON-object lower actions with H8.1 guardrails."""
+    if not isinstance(content, str):
+        raise ValueError("empty model reply")
+    text = strip_think(content)
+    if not text:
+        raise ValueError("empty model reply after stripping <think>")
+
+    obj = _extract_single_json_object(text)
+    stage = str(_json_pick(obj, "stage"))
+    obs_id = str(_json_pick(obj, "observation_id", "observationId"))
+
+    if stage == "finish":
+        raise ValueError(
+            "Do not call finish — RoboDojo automatically evaluates completion after every move. "
+            "Inspect the latest images, tcp_summary_mm, and <supervisor_directive>, then emit "
+            "one checked physical move."
+        )
+
+    if stage == "mark_point":
+        camera = str(_json_pick(obj, "camera"))
+        if camera in ("wrist_left", "wrist_right", "left_wrist", "right_wrist"):
+            camera = "wrist"
+        elif camera in ("head", "cam_head", "agentview"):
+            camera = "external"
+        if camera not in _CAMERAS:
+            raise ValueError(f"invalid camera: {camera!r}")
+        px = _parse_json_int_vec(_json_pick(obj, "point_xy_px", "pixel"), 2, "point_xy_px")
+        return {"stage": "mark_point", "observation_id": obs_id, "camera": camera, "pixel": px}
+
+    if stage == "bbox":
+        camera = str(_json_pick(obj, "camera"))
+        if camera in ("wrist_left", "wrist_right", "left_wrist", "right_wrist"):
+            camera = "wrist"
+        elif camera in ("head", "cam_head", "agentview"):
+            camera = "external"
+        if camera not in _CAMERAS:
+            raise ValueError(f"invalid camera: {camera!r}")
+        box = _parse_json_int_vec(_json_pick(obj, "bbox_xyxy_px", "bbox"), 4, "bbox_xyxy_px")
+        return {"stage": "bbox", "observation_id": obs_id, "camera": camera, "bbox_xyxy_px": box}
+
+    role = str(_json_pick(obj, "role", required=False) or default_role or "right")
+    if role not in _ROLES:
+        raise ValueError(f"invalid role {role!r}; expected 'left' or 'right'")
+
+    if stage == "move_to":
+        delta = _parse_json_float_vec(
+            _json_pick(obj, "delta_position_mm", "delta_mm"), 3, "delta_position_mm"
+        )
+        rot = _parse_json_float_vec(
+            _json_pick(obj, "delta_rotation_vector_deg", "rotation_vector_deg"),
+            3,
+            "delta_rotation_vector_deg",
+        )
+        grip = str(_json_pick(obj, "gripper_command", "gripper"))
+        if grip not in _GRIPPER_VALUES:
+            raise ValueError(f"invalid gripper_command: {grip!r}")
+        openness = _parse_json_openness(obj, allow_continuous_gripper=allow_continuous_gripper)
+        if forbid_close_while_descending and grip == "close" and delta[2] < -5.0:
+            raise ValueError(
+                "Never combine downward translation with gripper_command=close. "
+                "Descend with hold first, then close in place with delta_position_mm = [0, 0, 0]."
+            )
+        clamped_from: dict[str, Any] | None = None
+        max_dz = abs(max_downward_step_mm)
+        if auto_clamp_move_to:
+            orig_delta = list(delta)
+            orig_rot = list(rot)
+            scale = 1.0
+            if delta[2] < -max_dz:
+                scale = min(scale, max_dz / abs(delta[2]))
+            norm_d = math.sqrt(sum(v * v for v in delta))
+            if norm_d > 98.0:
+                scale = min(scale, 98.0 / norm_d)
+            max_abs_d = max(abs(v) for v in delta)
+            if max_abs_d > 98.0:
+                scale = min(scale, 98.0 / max_abs_d)
+            if scale < 1.0:
+                delta = [round(v * scale, 1) for v in delta]
+                if delta[2] < -max_dz:
+                    delta[2] = round(-max_dz, 1)
+            rot_scale = 1.0
+            norm_r = math.sqrt(sum(v * v for v in rot))
+            if norm_r > 29.5:
+                rot_scale = min(rot_scale, 29.5 / norm_r)
+            max_abs_r = max(abs(v) for v in rot)
+            if max_abs_r > 29.5:
+                rot_scale = min(rot_scale, 29.5 / max_abs_r)
+            if rot_scale < 1.0:
+                rot = [round(v * rot_scale, 2) for v in rot]
+            if scale < 1.0 or rot_scale < 1.0:
+                clamped_from = {"delta_mm": orig_delta, "rotation_vector_deg": orig_rot}
+        elif delta[2] < -max_dz:
+            raise ValueError(
+                f"Unsafe downward move dz={delta[2]:.1f} mm (< -{max_dz:.0f} "
+                "mm) risks penetrating the table. Split descent into checked -20 to -35 mm steps."
+            )
+        out: dict[str, Any] = {
+            "stage": "move_to",
+            "observation_id": obs_id,
+            "role": role,
+            "delta_mm": delta,
+            "rotation_vector_deg": rot,
+            "gripper": grip,
+        }
+        if clamped_from is not None:
+            out["_clamped_from"] = clamped_from
+        if openness is not None:
+            out["openness"] = openness
+        return out
+
+    if stage == "gripper_control":
+        grip = str(_json_pick(obj, "gripper_command", "gripper"))
+        if grip not in ("open", "close"):
+            raise ValueError(f"gripper_control requires open or close, got {grip!r}")
+        openness = _parse_json_openness(obj, allow_continuous_gripper=allow_continuous_gripper)
+        out = {
+            "stage": "gripper_control",
+            "observation_id": obs_id,
+            "role": role,
+            "gripper": grip,
+        }
+        if openness is not None:
+            out["openness"] = openness
+        return out
+
+    if stage == "motion_traj":
+        default_grip = str(_json_pick(obj, "gripper_command", "gripper", required=False) or "hold")
+        if default_grip not in _GRIPPER_VALUES:
+            raise ValueError(f"invalid gripper_command: {default_grip!r}")
+        knots_raw = _json_pick(obj, "knots", "waypoints")
+        if not isinstance(knots_raw, list) or not knots_raw:
+            raise ValueError("motion_traj requires a non-empty knots list")
+        waypoints: list[dict[str, Any]] = []
+        prev_tick: int | None = None
+        for idx, knot in enumerate(knots_raw):
+            if not isinstance(knot, dict):
+                raise ValueError(f"motion_traj knot #{idx} must be a JSON object")
+            tick_raw = _json_pick(knot, "tick", required=False)
+            tick = int(round(float(tick_raw))) if tick_raw is not None else len(waypoints)
+            if prev_tick is not None and tick <= prev_tick:
+                raise ValueError(
+                    f"knots ticks must be strictly increasing (got {tick} after {prev_tick})"
+                )
+            prev_tick = tick
+            pos = _parse_json_float_vec(
+                _json_pick(knot, "position_base_mm", "xyz_mm", "position_mm"),
+                3,
+                "position_base_mm",
+            )
+            rot = _parse_json_float_vec(
+                _json_pick(knot, "rotation_vector_deg", "rotation_deg"),
+                3,
+                "rotation_vector_deg",
+            )
+            grip = str(
+                _json_pick(knot, "gripper_command", "gripper", required=False) or default_grip
+            )
+            if grip not in _GRIPPER_VALUES:
+                raise ValueError(f"invalid gripper in knot: {grip!r}")
+            waypoints.append({"xyz_mm": pos, "rotation_vector_deg": rot, "gripper": grip})
+        if len(waypoints) > 4:
+            raise ValueError(
+                f"motion_traj accepts 1 to 4 knots, got {len(waypoints)}; split into shorter steps."
+            )
+        for i in range(1, len(waypoints)):
+            dz = waypoints[i]["xyz_mm"][2] - waypoints[i - 1]["xyz_mm"][2]
+            if dz < -abs(max_downward_step_mm):
+                raise ValueError(
+                    f"Unsafe downward knot drop dz={dz:.1f} mm (< -{abs(max_downward_step_mm):.0f}"
+                    " mm) in motion_traj. Use short checked downward steps (-20 to -35 mm)."
+                )
+        return {
+            "stage": "motion_traj",
+            "observation_id": obs_id,
+            "role": role,
+            "waypoints": waypoints,
+        }
+
+    if stage == "move_toward_pixel":
+        camera = str(_json_pick(obj, "camera"))
+        if camera in ("wrist_left", "wrist_right", "left_wrist", "right_wrist"):
+            camera = "wrist"
+        elif camera in ("head", "cam_head", "agentview"):
+            camera = "external"
+        if camera not in _CAMERAS:
+            raise ValueError(f"invalid camera: {camera!r}")
+        px = _parse_json_int_vec(_json_pick(obj, "point_xy_px", "pixel"), 2, "point_xy_px")
+        offset = _parse_json_float_vec(_json_pick(obj, "offset_world_mm"), 3, "offset_world_mm")
+        max_step = float(_json_pick(obj, "max_step_mm"))
+        if not math.isfinite(max_step) or not (0.0 < max_step <= 100.0):
+            raise ValueError(f"max_step_mm must be in (0, 100], got {max_step!r}")
+        out = {
+            "stage": "move_toward_pixel",
+            "observation_id": obs_id,
+            "role": role,
+            "camera": camera,
+            "pixel": px,
+            "offset_world_mm": offset,
+            "max_step_mm": max_step,
+        }
+        jaw_raw = _json_pick(obj, "jaw_axis_pixels", required=False)
+        if jaw_raw is not None:
+            if (
+                isinstance(jaw_raw, list)
+                and len(jaw_raw) == 2
+                and all(isinstance(p, list) for p in jaw_raw)
+            ):
+                p0 = _parse_json_int_vec(jaw_raw[0], 2, "jaw_axis_pixels[0]")
+                p1 = _parse_json_int_vec(jaw_raw[1], 2, "jaw_axis_pixels[1]")
+                out["jaw_axis_pixels"] = [p0, p1]
+            else:
+                pts = _parse_json_int_vec(jaw_raw, 4, "jaw_axis_pixels")
+                out["jaw_axis_pixels"] = [[pts[0], pts[1]], [pts[2], pts[3]]]
+        return out
+
+    if stage == "move_toward_start":
+        max_step = float(_json_pick(obj, "max_step_mm"))
+        max_rot = float(_json_pick(obj, "max_rotation_deg"))
+        if not math.isfinite(max_step) or not (0.0 < max_step <= 100.0):
+            raise ValueError(f"max_step_mm must be in (0, 100], got {max_step!r}")
+        if not math.isfinite(max_rot) or not (0.0 < max_rot <= 30.0):
+            raise ValueError(f"max_rotation_deg must be in (0, 30], got {max_rot!r}")
+        return {
+            "stage": "move_toward_start",
+            "observation_id": obs_id,
+            "role": role,
+            "max_step_mm": max_step,
+            "max_rotation_deg": max_rot,
+        }
+
+    raise ValueError(f"unsupported stage: {stage!r}")
+
+
+def parse_lower_action(
+    content: str,
+    *,
+    protocol: str = "xml",
+    default_role: str | None = None,
+    max_downward_step_mm: float = 40.0,
+    forbid_close_while_descending: bool = True,
+    allow_continuous_gripper: bool = False,
+    auto_clamp_move_to: bool = False,
+) -> dict[str, Any]:
+    """Dispatch lower action parsing to XML (1204) or JSON (Step-2279) wire protocol."""
+    fn = parse_lower_action_json if protocol == "json" else parse_lower_action_xml
+    if protocol not in ("xml", "json"):
+        raise ValueError(f"Unsupported lower_protocol {protocol!r}; expected 'xml' or 'json'")
+    return fn(
+        content,
+        default_role=default_role,
+        max_downward_step_mm=max_downward_step_mm,
+        forbid_close_while_descending=forbid_close_while_descending,
+        allow_continuous_gripper=allow_continuous_gripper,
+        auto_clamp_move_to=auto_clamp_move_to,
+    )
+
+
+def format_lower_action_json(action: dict[str, Any]) -> str:
+    """Serialize a canonical RoboDojo action dict into Step-2279 compact JSON."""
+    payload: dict[str, Any] = {"stage": action["stage"]}
+    if "observation_id" in action:
+        payload["observation_id"] = action["observation_id"]
+    if "role" in action:
+        payload["role"] = action["role"]
+    if "camera" in action:
+        payload["camera"] = action["camera"]
+    if "pixel" in action:
+        payload["point_xy_px"] = action["pixel"]
+    if "bbox_xyxy_px" in action:
+        payload["bbox_xyxy_px"] = action["bbox_xyxy_px"]
+    if "offset_world_mm" in action:
+        payload["offset_world_mm"] = action["offset_world_mm"]
+    if "delta_mm" in action:
+        payload["delta_position_mm"] = action["delta_mm"]
+    if "rotation_vector_deg" in action:
+        payload["delta_rotation_vector_deg"] = action["rotation_vector_deg"]
+    if "gripper" in action:
+        payload["gripper_command"] = action["gripper"]
+    if "openness" in action:
+        payload["gripper_openness"] = action["openness"]
+    if "max_step_mm" in action:
+        payload["max_step_mm"] = action["max_step_mm"]
+    if "max_rotation_deg" in action:
+        payload["max_rotation_deg"] = action["max_rotation_deg"]
+    if "waypoints" in action:
+        payload["schema_version"] = "interactive-keynodes-mm-rotvec-v1"
+        payload["knots"] = [
+            {
+                "tick": idx,
+                "position_base_mm": wp["xyz_mm"],
+                "rotation_vector_deg": wp["rotation_vector_deg"],
+            }
+            for idx, wp in enumerate(action["waypoints"])
+        ]
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
 def enforce_runtime_guardrails(
