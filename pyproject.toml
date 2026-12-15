@@ -24,7 +24,15 @@ eta0_sim = ["actions.txt", "libero_catalog.json"]
 eta0_gate = ["*.html", "*.css", "*.js"]
 
 [tool.setuptools]
-packages = ["eta0", "eta0.system0", "eta0.system0.backends", "eta0_sim", "eta0_gate", "research"]
+packages = [
+    "eta0",
+    "eta0.architecture",
+    "eta0.system0",
+    "eta0.system0.backends",
+    "eta0_sim",
+    "eta0_gate",
+    "research",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
