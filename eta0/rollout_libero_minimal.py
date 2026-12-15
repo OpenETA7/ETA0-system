@@ -151,6 +151,13 @@ class LiberoAdapter:
         self.context = None
         self.view = 0
         self.validated = None
+        self._collision_stats = {
+            "total_sim_ticks": 0,
+            "table_contact_ticks": 0,
+            "arm_link_contact_ticks": 0,
+            "gripper_fixture_contact_ticks": 0,
+            "tracking_lag_interrupts": 0,
+        }
         self.meta = dict(
             suite=suite_name,
             task_id=task_id,
@@ -222,6 +229,7 @@ class LiberoAdapter:
                 T_robot_base_from_camera_optical_mm=transform.tolist(),
             )
         q = np.asarray(self.context["eef_pose_base"]["quaternion_wxyz"])
+        joint_q = self._arm_joint_positions()
         state = dict(
             eef_pose_base=public_mm(self.context["eef_pose_base"]),
             rotation_vector_deg=Rotation.from_quat(q[[1, 2, 3, 0]])
@@ -232,6 +240,8 @@ class LiberoAdapter:
             previous_execution=public_mm(self.previous),
             cameras=public_cameras,
         )
+        if joint_q is not None:
+            state["joint_positions_rad"] = joint_q
         with Image.open(captures["agentview"]["rgb_path"]) as im:
             external = im.copy()
         with Image.open(captures["wrist"]["rgb_path"]) as im:
@@ -270,6 +280,64 @@ class LiberoAdapter:
             raise ValueError("stale observation")
         self.validated = (copy.deepcopy(action), to_controller(action, self.context))
 
+    def _arm_joint_positions(self):
+        try:
+            robot = self.env.robots[0]
+            qpos = getattr(robot, "_joint_positions", None)
+            if qpos is not None and len(qpos) >= 7:
+                return [round(float(v), 6) for v in qpos[:7]]
+        except Exception:
+            pass
+        return None
+
+    def _record_tick_contacts(self):
+        """Passively audit live MuJoCo contacts per executed tick (zero sim side effects)."""
+        self._collision_stats["total_sim_ticks"] += 1
+        try:
+            model = self.p._model
+            data = self.p._data
+            mj = self.p.mujoco
+            ncon = int(data.ncon)
+            table_hit = False
+            arm_hit = False
+            fixture_hit = False
+            for idx in range(ncon):
+                con = data.contact[idx]
+                g1 = mj.mj_id2name(model, mj.mjtObj.mjOBJ_GEOM, int(con.geom1)) or ""
+                g2 = mj.mj_id2name(model, mj.mjtObj.mjOBJ_GEOM, int(con.geom2)) or ""
+                b1_id = int(model.geom_bodyid[int(con.geom1)])
+                b2_id = int(model.geom_bodyid[int(con.geom2)])
+                b1 = mj.mj_id2name(model, mj.mjtObj.mjOBJ_BODY, b1_id) or ""
+                b2 = mj.mj_id2name(model, mj.mjtObj.mjOBJ_BODY, b2_id) or ""
+                s1 = (b1 or g1).lower()
+                s2 = (b2 or g2).lower()
+                r1 = s1.startswith(("robot0_", "gripper0_"))
+                r2 = s2.startswith(("robot0_", "gripper0_"))
+                if r1 == r2:
+                    continue
+                rob, other = (s1, s2) if r1 else (s2, s1)
+                if rob.startswith("robot0_base") or rob.startswith("robot0_link0"):
+                    continue
+                if any(tok in other for tok in ("table", "floor", "wall", "arena", "mount")):
+                    table_hit = True
+                elif rob.startswith("robot0_link") and not rob.startswith("robot0_link0"):
+                    arm_hit = True
+                elif rob.startswith("gripper0_") and any(
+                    tok in other for tok in ("cabinet", "drawer", "microwave", "stove", "rack")
+                ):
+                    fixture_hit = True
+            if table_hit:
+                self._collision_stats["table_contact_ticks"] += 1
+            if arm_hit:
+                self._collision_stats["arm_link_contact_ticks"] += 1
+            if fixture_hit:
+                self._collision_stats["gripper_fixture_contact_ticks"] += 1
+        except Exception:
+            pass
+
+    def collision_telemetry(self):
+        return dict(self._collision_stats)
+
     def execute(self, action):
         if self.validated is None or self.validated[0] != action:
             raise RuntimeError("physical execution requires an unchanged validated action")
@@ -277,6 +345,7 @@ class LiberoAdapter:
         self.validated = None
 
         def frame(raw, tick, report):
+            self._record_tick_contacts()
             if tick % 4 == 0:
                 self.video.append_data(
                     np.concatenate(
@@ -289,6 +358,8 @@ class LiberoAdapter:
                 )
 
         result, reports = self.executor.execute(resolved, self.context, frame)
+        if result.get("termination") == "tracking_lag_reobserve":
+            self._collision_stats["tracking_lag_interrupts"] += 1
         with (self.out / "controller.jsonl").open("a") as f:
             f.write(
                 json.dumps(dict(action=action, resolved=resolved, result=result, per_tick=reports))

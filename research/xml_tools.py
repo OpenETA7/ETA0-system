@@ -356,7 +356,12 @@ class XmlProtocolFormatter:
         return text(feedback_xml(enriched, root_name="feedback"))
 
     @staticmethod
-    def format_rejection(error: Exception | str) -> list[dict]:
+    def format_rejection(error: Exception | str | dict) -> list[dict]:
+        if isinstance(error, dict):
+            return [
+                text(feedback_xml(_normalize_xml_payload(error), root_name="feedback")),
+                text(XML_REJECTION_NOTICE),
+            ]
         return [text(f"Rejected without executing any action: {error}. {XML_REJECTION_NOTICE}")]
 
     @staticmethod

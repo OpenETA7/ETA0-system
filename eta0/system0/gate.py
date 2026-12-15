@@ -278,12 +278,18 @@ class System0MotionGate:
                     getattr(cal, "T_robot_base_from_camera_optical", None),
                 )
                 if t_base_cam is not None:
+                    eff_table_z = (
+                        self.config.table_z_m
+                        if scene.table_z_m is None
+                        else float(scene.table_z_m)
+                    )
                     scene.depth_map = depth_to_obstacle_map(
                         depth_arr,
                         cal.K_image_px,
                         t_base_cam,
                         stride=self.config.depth_stride,
                         voxel_size_m=self.config.depth_voxel_size_m,
+                        z_min_m=eff_table_z + 0.03,
                         exclude_robot_capsules=exclude_caps,
                         source_camera="external",
                     )

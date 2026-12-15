@@ -497,11 +497,7 @@ def run(
                     event("system0_rejection", feedback=s0_feedback, executed=False)
                 event("rejection", error=str(error), executed=False)
                 if protocol_formatter is not None:
-                    rej_payload = (
-                        json.dumps(s0_feedback, ensure_ascii=False)
-                        if isinstance(s0_feedback, dict)
-                        else error
-                    )
+                    rej_payload = s0_feedback if isinstance(s0_feedback, dict) else error
                     rej_parts = protocol_formatter.format_rejection(rej_payload)
                 elif isinstance(s0_feedback, dict):
                     rej_parts = [text(s0_feedback)]

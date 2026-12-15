@@ -1,0 +1,32 @@
+{
+  "suite_name": "system0_collision_reach_ablation_24_v1",
+  "seed": 1234,
+  "cases": [
+    {"case_id": "drawer-goal-00-i0", "group": "drawer_cabinet", "suite": "libero_goal", "task_id": 0, "initial_index": 0},
+    {"case_id": "drawer-goal-00-i1", "group": "drawer_cabinet", "suite": "libero_goal", "task_id": 0, "initial_index": 1},
+    {"case_id": "drawer-goal-03-i0", "group": "drawer_cabinet", "suite": "libero_goal", "task_id": 3, "initial_index": 0},
+    {"case_id": "drawer-goal-03-i1", "group": "drawer_cabinet", "suite": "libero_goal", "task_id": 3, "initial_index": 1},
+    {"case_id": "drawer-l10-03-i0", "group": "drawer_cabinet", "suite": "libero_10", "task_id": 3, "initial_index": 0},
+    {"case_id": "drawer-l10-03-i1", "group": "drawer_cabinet", "suite": "libero_10", "task_id": 3, "initial_index": 1},
+    {"case_id": "drawer-l90-03-i5", "group": "drawer_cabinet", "suite": "libero_90", "task_id": 3, "initial_index": 5},
+    {"case_id": "drawer-l90-03-i11", "group": "drawer_cabinet", "suite": "libero_90", "task_id": 3, "initial_index": 11},
+
+    {"case_id": "clutter-obj-06-i0", "group": "clutter_release", "suite": "libero_object", "task_id": 6, "initial_index": 0},
+    {"case_id": "clutter-obj-06-i1", "group": "clutter_release", "suite": "libero_object", "task_id": 6, "initial_index": 1},
+    {"case_id": "clutter-goal-09-i0", "group": "clutter_release", "suite": "libero_goal", "task_id": 9, "initial_index": 0},
+    {"case_id": "clutter-goal-09-i1", "group": "clutter_release", "suite": "libero_goal", "task_id": 9, "initial_index": 1},
+    {"case_id": "clutter-spa-00-i0", "group": "clutter_release", "suite": "libero_spatial", "task_id": 0, "initial_index": 0},
+    {"case_id": "clutter-spa-00-i1", "group": "clutter_release", "suite": "libero_spatial", "task_id": 0, "initial_index": 1},
+    {"case_id": "clutter-spa-04-i0", "group": "clutter_release", "suite": "libero_spatial", "task_id": 4, "initial_index": 0},
+    {"case_id": "clutter-spa-04-i1", "group": "clutter_release", "suite": "libero_spatial", "task_id": 4, "initial_index": 1},
+
+    {"case_id": "reach-l10-04-i0", "group": "occlusion_reach", "suite": "libero_10", "task_id": 4, "initial_index": 0},
+    {"case_id": "reach-l10-04-i1", "group": "occlusion_reach", "suite": "libero_10", "task_id": 4, "initial_index": 1},
+    {"case_id": "reach-l10-05-i0", "group": "occlusion_reach", "suite": "libero_10", "task_id": 5, "initial_index": 0},
+    {"case_id": "reach-l10-05-i1", "group": "occlusion_reach", "suite": "libero_10", "task_id": 5, "initial_index": 1},
+    {"case_id": "reach-l10-09-i0", "group": "occlusion_reach", "suite": "libero_10", "task_id": 9, "initial_index": 0},
+    {"case_id": "reach-l10-09-i1", "group": "occlusion_reach", "suite": "libero_10", "task_id": 9, "initial_index": 1},
+    {"case_id": "reach-goal-02-i0", "group": "occlusion_reach", "suite": "libero_goal", "task_id": 2, "initial_index": 0},
+    {"case_id": "reach-goal-02-i1", "group": "occlusion_reach", "suite": "libero_goal", "task_id": 2, "initial_index": 1}
+  ]
+}

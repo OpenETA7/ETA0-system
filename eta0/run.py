@@ -1197,6 +1197,12 @@ def main():
                 episode_wall_s=time.monotonic() - budget.start,
                 oracle_summary=oracle.summary() if oracle else None,
                 release_audit=release_audit,
+                system0=system0_gate.telemetry() if system0_gate is not None else None,
+                physical_collision_telemetry=(
+                    adapter.collision_telemetry()
+                    if hasattr(adapter, "collision_telemetry")
+                    else None
+                ),
             )
             (request_dir / "RESULT.json").write_text(
                 json.dumps(result, indent=2, ensure_ascii=False) + "\n"
