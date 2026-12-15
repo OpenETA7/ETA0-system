@@ -44,7 +44,8 @@ class RobotKinematicsSpec:
     q_max: tuple[float, ...] = PANDA_Q_MAX
     q_home: tuple[float, ...] = PANDA_Q_HOME
     joint_margin_rad: float = 0.02
-    tcp_offset_z_m: float = 0.1034
+    tcp_offset_z_m: float = 0.0965
+    hand_yaw_rad: float = -2.356194490192345  # -3*pi/4 matches robosuite/LIBERO gripper0_grip_site
     max_reach_m: float = 0.855
     base_shoulder_z_m: float = 0.333
     # Capsule radii (m) for: [base_column, upper_arm, forearm, hand_tcp]

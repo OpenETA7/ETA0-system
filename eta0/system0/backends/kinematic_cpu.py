@@ -114,8 +114,10 @@ class KinematicCPUBackend:
         )
         solutions: list[tuple[float, ...]] = []
         global_min_clear = float("inf")
+        multi_sample = len(samples) > 1
+        start_env_clear = float("inf")
 
-        for knot_idx, tick, pos, quat in samples:
+        for sample_idx, (knot_idx, tick, pos, quat) in enumerate(samples):
             if not np.isfinite(pos).all() or not np.isfinite(quat).all():
                 return SafetyVerdict(
                     allowed=False,
@@ -228,8 +230,25 @@ class KinematicCPUBackend:
                 default_table_z_m=self.spec.table_z_m,
                 min_clearance_m=self.spec.min_clearance_m,
             )
+            if multi_sample and sample_idx == 0:
+                # Never trap the robot at its current starting pose (knot 0); record baseline
+                # clearance so escape motions moving away from a grazing contact are permitted.
+                start_env_clear = scene_clear
+                q_prev = ik.q
+                solutions.append(tuple(float(v) for v in ik.q))
+                continue
             global_min_clear = min(global_min_clear, scene_clear)
             if hit_kind is not None:
+                # If already grazing at knot 0, permit retreat trajectories that strictly increase
+                # clearance rather than penetrating deeper (table penetration is never excused).
+                if (
+                    hit_kind == "env"
+                    and start_env_clear < self.spec.min_clearance_m
+                    and scene_clear > start_env_clear + 0.002
+                ):
+                    q_prev = ik.q
+                    solutions.append(tuple(float(v) for v in ik.q))
+                    continue
                 code = (
                     RejectionCode.TABLE_PENETRATION
                     if hit_kind == "table"

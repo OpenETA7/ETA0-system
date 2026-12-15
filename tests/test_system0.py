@@ -205,6 +205,42 @@ def test_cpu_backend_blocks_obstacle_and_respects_contact_allowlist():
     assert v_still_blocked.code == RejectionCode.ENV_COLLISION
 
 
+def test_cpu_backend_allows_escape_from_grazing_start_pose():
+    backend = KinematicCPUBackend(System0Config(mode="cpu", min_clearance_m=0.015))
+    _, home_quat = _home_pose()
+    start = (0.45, 0.0, 0.30)
+    # Obstacle grazing right beside start (+X side).
+    grazing_obs = ObstacleSphere(
+        name="drawer_wall", center_base_m=(0.51, 0.0, 0.30), radius_m=0.025
+    )
+    scene = SafetySceneContext(spheres=(grazing_obs,))
+
+    # Pulling AWAY (-X) increases clearance -> permitted!
+    retreat = MotionProposal(
+        observation_id="obs-esc",
+        stage="motion_traj",
+        waypoints=(
+            WaypointPose(tick=0, position_base_m=start, quaternion_wxyz=home_quat),
+            WaypointPose(tick=4, position_base_m=(0.38, 0.0, 0.30), quaternion_wxyz=home_quat),
+        ),
+    )
+    v_esc = backend.validate_proposal(retreat, scene)
+    assert v_esc.allowed, f"expected escape retreat to be permitted, got {v_esc}"
+
+    # Pushing DEEPER (+X) into the obstacle -> still rejected!
+    deeper = MotionProposal(
+        observation_id="obs-deep",
+        stage="motion_traj",
+        waypoints=(
+            WaypointPose(tick=0, position_base_m=start, quaternion_wxyz=home_quat),
+            WaypointPose(tick=4, position_base_m=(0.49, 0.0, 0.30), quaternion_wxyz=home_quat),
+        ),
+    )
+    v_deep = backend.validate_proposal(deeper, scene)
+    assert not v_deep.allowed
+    assert v_deep.code == RejectionCode.ENV_COLLISION
+
+
 def test_depth_to_obstacle_map_backprojects_and_excludes_self():
     # Camera placed in front of robot looking back toward robot workspace (-X).
     cam_pos = np.array([1.2, 0.0, 0.6], dtype=np.float64)

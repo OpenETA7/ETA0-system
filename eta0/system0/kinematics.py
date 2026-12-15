@@ -126,7 +126,7 @@ class PandaKinematics:
         self._q_max = self.spec.q_max_array()
         self._q_home = self.spec.q_home_array()
         self._flange_to_tcp = _mdh_transform(
-            0.0, _PANDA_FLANGE_D_M + self.spec.tcp_offset_z_m, 0.0, _PANDA_HAND_YAW_RAD
+            0.0, _PANDA_FLANGE_D_M + self.spec.tcp_offset_z_m, 0.0, self.spec.hand_yaw_rad
         )
         self._flange_only = _mdh_transform(0.0, _PANDA_FLANGE_D_M, 0.0, 0.0)
 

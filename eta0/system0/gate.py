@@ -289,19 +289,30 @@ class System0MotionGate:
                         t_base_cam,
                         stride=self.config.depth_stride,
                         voxel_size_m=self.config.depth_voxel_size_m,
-                        z_min_m=eff_table_z + 0.03,
+                        z_min_m=eff_table_z + 0.035,
                         exclude_robot_capsules=exclude_caps,
+                        robot_exclusion_margin_m=0.075,
                         source_camera="external",
                     )
 
         allowlists = list(scene.contact_allowlists) + list(extra_allowlists)
-        # During intentional grasp/release (close/open), allow hand contact in a tight
-        # local sphere around the terminal waypoint so grasping isn't falsely blocked.
+        # Mask out depth points around the current starting gripper pose (any object
+        # currently held between the fingers must not be treated as an external obstacle).
+        if current_pose is not None and self.config.target_contact_allowlist_radius_m > 0:
+            allowlists.append(
+                ContactAllowlist(
+                    center_base_m=tuple(float(v) for v in current_pose[0]),
+                    radius_m=max(0.10, self.config.target_contact_allowlist_radius_m),
+                    allow_table_contact=False,
+                    label="held_object_start_pose",
+                )
+            )
+        # Permit hand_tcp interaction in a tight neighborhood around the terminal waypoint
+        # during grasp, release, or final approach while still protecting upper_arm/forearm.
         if (
             self.config.auto_allow_target_contact_on_grasp
             and proposal is not None
             and proposal.waypoints
-            and proposal.gripper_command in ("close", "open")
             and self.config.target_contact_allowlist_radius_m > 0
         ):
             allowlists.append(

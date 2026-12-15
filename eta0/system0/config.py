@@ -61,6 +61,7 @@ class System0Config:
             q_home=s.q_home,
             joint_margin_rad=self.joint_margin_rad,
             tcp_offset_z_m=s.tcp_offset_z_m,
+            hand_yaw_rad=s.hand_yaw_rad,
             max_reach_m=s.max_reach_m,
             base_shoulder_z_m=s.base_shoulder_z_m,
             link_radii_m=s.link_radii_m,
