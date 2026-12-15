@@ -605,6 +605,24 @@ def main():
         default=-20.0,
         help="table surface z-height in robot0_base millimetres for System 0 (default: -20.0)",
     )
+    p.add_argument(
+        "--system0-local-repair",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="allow System 0 to locally project colliding waypoints clear (default: True)",
+    )
+    p.add_argument(
+        "--system0-max-repair-shift-mm",
+        type=float,
+        default=45.0,
+        help="maximum local waypoint repair shift in mm (default: 45.0)",
+    )
+    p.add_argument(
+        "--system0-max-depth-retries",
+        type=int,
+        default=2,
+        help="max unsegmented depth_obstacle rejections per observation before passthrough",
+    )
     args = p.parse_args()
     if args.mode is None:
         args.mode = (
@@ -949,6 +967,9 @@ def main():
                         args.system0_allow_target_contact_mm / 1000.0
                     ),
                     table_z_m=args.system0_table_z_mm / 1000.0,
+                    enable_local_repair=args.system0_local_repair,
+                    max_local_repair_shift_m=args.system0_max_repair_shift_mm / 1000.0,
+                    max_depth_rejections_per_obs=args.system0_max_depth_retries,
                 )
             )
         if args.mode == "request":

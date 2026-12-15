@@ -32,6 +32,16 @@ class System0Config:
     depth_voxel_size_m: float = 0.025
     target_contact_allowlist_radius_m: float = 0.09
     auto_allow_target_contact_on_grasp: bool = True
+    # v3.2 local repair & soft-depth retry-loop guard:
+    # - Hard safety violations (workspace, IK, joint limits, self-collision, table penetration)
+    #   are NEVER bypassed.
+    # - Soft ENV_COLLISION waypoints are first locally projected clear (<= max_local_repair_shift_m)
+    #   and re-verified through full 7-DoF IK + collision checks at 0 extra VLM calls.
+    # - Unsegmented depth-only collisions are capped per observation_id to avoid retry deadlocks
+    #   on intentional articulated contact (e.g. cabinet/drawer handles).
+    enable_local_repair: bool = True
+    max_local_repair_shift_m: float = 0.045
+    max_depth_rejections_per_obs: int = 2
     safe_retract_distance_m: float = 0.04
     curobo_robot_yml: str = "franka.yml"
     curobo_device: str = "cuda:0"
@@ -46,6 +56,10 @@ class System0Config:
             raise ValueError("interpolation_samples must be >= 1")
         if self.target_contact_allowlist_radius_m < 0:
             raise ValueError("target_contact_allowlist_radius_m must be non-negative")
+        if self.max_local_repair_shift_m < 0:
+            raise ValueError("max_local_repair_shift_m must be non-negative")
+        if self.max_depth_rejections_per_obs < 0:
+            raise ValueError("max_depth_rejections_per_obs must be non-negative")
 
     @property
     def enabled(self) -> bool:

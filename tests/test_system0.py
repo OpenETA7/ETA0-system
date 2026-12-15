@@ -585,3 +585,220 @@ def test_harness_zero_tick_system0_rejection_and_self_correction(tmp_path: Path)
     assert len(s0_events) == 1
     assert s0_events[0]["executed"] is False
     assert math.isfinite(s0_events[0]["feedback"]["suggested_position_base_mm"][2])
+
+
+# -- 6. System 0 v3.2: Local Trajectory Repair & Soft-Depth Retry Cap --------
+
+
+def test_v32_local_repair_shifts_grazing_waypoint_with_zero_rejections():
+    gate = build_system0_gate(
+        System0Config(
+            mode="cpu",
+            min_clearance_m=0.01,
+            enable_local_repair=True,
+            max_local_repair_shift_m=0.045,
+        )
+    )
+    assert gate is not None
+    home_pos, home_quat = _home_pose()
+    # Place a small grazing obstacle 55 mm to the +Y side of target (0.45, 0.0, 0.30):
+    # hand_r (36mm) + sphere_r (25mm) + clearance (10mm) = 71mm -> 16mm deficit (< 45mm cap!).
+    grazing = ObstacleSphere(name="ramekin_rim", center_base_m=(0.45, 0.055, 0.30), radius_m=0.025)
+    proposal = MotionProposal(
+        observation_id="obs-rep-1",
+        stage="motion_traj",
+        waypoints=(
+            WaypointPose(tick=0, position_base_m=home_pos, quaternion_wxyz=home_quat),
+            WaypointPose(tick=5, position_base_m=(0.45, 0.0, 0.30), quaternion_wxyz=home_quat),
+        ),
+    )
+    verdict = gate.check_proposal(proposal, SafetySceneContext(spheres=(grazing,)))
+    assert verdict.allowed
+    assert verdict.repaired
+    assert 0.0 < verdict.repair_shift_mm <= 45.0
+    assert len(verdict.repaired_waypoints) == 2
+    # Start pose knot 0 is NEVER altered; target knot 1 shifted clear (-Y or +Z).
+    assert verdict.repaired_waypoints[0].position_base_m == home_pos
+    assert verdict.repaired_waypoints[1].position_base_m != (0.45, 0.0, 0.30)
+    tel = gate.telemetry()
+    assert tel["repaired_count"] == 1
+    assert tel["rejected_count"] == 0
+
+
+def test_v32_soft_depth_retry_cap_unlocks_drawer_while_preserving_hard_safety():
+    gate = build_system0_gate(
+        System0Config(
+            mode="cpu",
+            table_z_m=0.05,
+            min_clearance_m=0.01,
+            enable_local_repair=False,  # Force depth rejection path to test retry cap directly.
+            max_depth_rejections_per_obs=2,
+        )
+    )
+    assert gate is not None
+    home_pos, home_quat = _home_pose()
+    # Dense unsegmented depth wall blocking target (simulating drawer facade in front of handle).
+    wall_pts = np.array(
+        [[0.45, y, z] for y in np.linspace(-0.08, 0.08, 5) for z in np.linspace(0.24, 0.36, 5)],
+        dtype=np.float64,
+    )
+    depth_scene = SafetySceneContext(
+        table_z_m=0.05,
+        depth_map=DepthObstacleMap(points_base_m=wall_pts, voxel_size_m=0.02, point_radius_m=0.012),
+    )
+    drawer_pull = MotionProposal(
+        observation_id="obs-drawer-1",
+        stage="motion_traj",
+        waypoints=(
+            WaypointPose(tick=0, position_base_m=home_pos, quaternion_wxyz=home_quat),
+            WaypointPose(tick=5, position_base_m=(0.45, 0.0, 0.30), quaternion_wxyz=home_quat),
+        ),
+    )
+    # Attempts 1 and 2 are cleanly rejected at 0 ticks (giving fast brain 2 detour chances).
+    v1 = gate.check_proposal(drawer_pull, depth_scene)
+    v2 = gate.check_proposal(drawer_pull, depth_scene)
+    assert not v1.allowed and v1.code == RejectionCode.ENV_COLLISION
+    assert not v2.allowed and v2.code == RejectionCode.ENV_COLLISION
+
+    # Attempt 3 on the SAME observation hits the soft depth cap -> articulated passthrough!
+    v3 = gate.check_proposal(drawer_pull, depth_scene)
+    assert v3.allowed
+    assert v3.advisory_passthrough is True
+    assert gate.telemetry()["depth_advisory_passthrough_count"] == 1
+
+    # Hard safety invariant: TABLE_PENETRATION is NEVER bypassed even on the same observation!
+    table_dive = MotionProposal(
+        observation_id="obs-drawer-1",
+        stage="motion_traj",
+        waypoints=(
+            WaypointPose(tick=0, position_base_m=home_pos, quaternion_wxyz=home_quat),
+            WaypointPose(tick=5, position_base_m=(0.45, 0.0, -0.05), quaternion_wxyz=home_quat),
+        ),
+    )
+    for _ in range(4):
+        vt = gate.check_proposal(table_dive, depth_scene)
+        assert not vt.allowed
+        assert vt.code == RejectionCode.TABLE_PENETRATION
+
+
+def test_v32_harness_revalidates_and_executes_locally_repaired_action(tmp_path: Path):
+    home_pos, home_quat = _home_pose()
+    # Camera placed looking at workspace so a single depth cluster grazes the target (+Y side).
+    cam_pos = np.array([1.2, 0.0, 0.55], dtype=np.float64)
+    cam_rot = np.array(
+        [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        dtype=np.float64,
+    )
+    cam_geo = PixelCenterCamera(cam_pos, cam_rot, fovy_deg=45.0, resolution=64)
+    contract = camera_contract(cam_geo)
+
+    class _StrictRepairBench:
+        """Mimics LiberoAdapter's strict contract: execute() demands exact validated action!"""
+
+        def __init__(self) -> None:
+            self.last_validated: dict | None = None
+            self.executed: list[dict] = []
+
+        def observe(self) -> Observation:
+            img = Image.new("RGB", (64, 64), (110, 110, 110))
+            cal = CameraCalibration(
+                K_image_px=contract["K_image_px"],
+                T_reference_from_camera_optical=contract["T_robot_base_from_camera_optical"],
+                image_size_wh=(64, 64),
+                reference_frame="robot0_base",
+                observation_id="obs-rep",
+                camera_name="external",
+            )
+            robot = RobotGeometry(
+                tcp_reference_m=list(home_pos),
+                reference_frame="robot0_base",
+                observation_id="obs-rep",
+                pose_origin="gripper0_grip_site",
+            )
+            state = {
+                "eef_pose_base": {
+                    "position_mm": [round(v * 1000.0, 3) for v in home_pos],
+                    "quaternion_wxyz": list(home_quat),
+                },
+                "joint_positions_rad": list(PANDA_Q_HOME),
+            }
+            return Observation(
+                external_rgb=img,
+                wrist_rgb=img,
+                wrist_camera=cal,
+                robot=robot,
+                state=state,
+                query_views={},
+            )
+
+        def validate_action(self, action: dict, observation: Observation) -> None:
+            if action.get("stage") != "move_to":
+                raise ValueError("expected move_to")
+            self.last_validated = json.loads(json.dumps(action))
+
+        def execute(self, action: dict) -> dict:
+            assert self.last_validated == action, "repaired action must be re-validated!"
+            self.executed.append(action)
+            return {"termination": "path_complete", "executed_ticks": action["horizon_ticks"]}
+
+        def success(self) -> bool:
+            return len(self.executed) >= 1
+
+    # Gate with a grazing obstacle right next to the proposed move_to target.
+    gate = build_system0_gate(
+        System0Config(
+            mode="cpu",
+            min_clearance_m=0.01,
+            enable_local_repair=True,
+            max_local_repair_shift_m=0.045,
+            target_contact_allowlist_radius_m=0.0,  # Keep obstacle active for hand_tcp.
+        )
+    )
+    assert gate is not None
+    target_pos = (home_pos[0] + 0.10, home_pos[1], home_pos[2] - 0.12)
+    grazing_sphere = ObstacleSphere(
+        name="side_pillar",
+        center_base_m=(target_pos[0], target_pos[1] + 0.052, target_pos[2]),
+        radius_m=0.025,
+    )
+    orig_build = gate.build_scene_from_observation
+
+    def _build_with_pillar(obs, **kwargs):
+        sc = orig_build(obs, **kwargs)
+        sc.spheres = (grazing_sphere,)
+        return sc
+
+    gate.build_scene_from_observation = _build_with_pillar  # type: ignore[method-assign]
+
+    def _policy(_messages: list[dict]) -> dict:
+        payload = {
+            "stage": "move_to",
+            "observation_id": "obs-rep",
+            "delta_position_mm": [100.0, 0.0, -120.0],
+            "delta_rotation_vector_deg": [0.0, 0.0, 0.0],
+            "gripper_command": "hold",
+            "horizon_ticks": 6,
+        }
+        return {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(payload)}}]}
+
+    bench = _StrictRepairBench()
+    out_dir = tmp_path / "ep_repair"
+    result = run(
+        bench,
+        _policy,
+        instruction="move near pillar",
+        action_prompt="emit json",
+        output_dir=out_dir,
+        max_calls=3,
+        max_actions=2,
+        system0_gate=gate,
+    )
+    assert result["success"] is True
+    assert result["calls"] == 1  # Zero extra VLM retries!
+    assert result["rejections"] == 0
+    assert result["system0"]["repaired_count"] == 1
+    assert bench.executed[0]["delta_position_mm"] != [100.0, 0.0, -120.0]
+    events = [json.loads(line) for line in (out_dir / "events.jsonl").read_text().splitlines()]
+    rep_events = [e for e in events if e["event"] == "system0_repaired"]
+    assert len(rep_events) == 1
+    assert 0.0 < rep_events[0]["shift_mm"] <= 45.0

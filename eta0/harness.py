@@ -485,6 +485,23 @@ def run(
                             from eta0.system0.types import System0Rejection
 
                             raise System0Rejection(verdict)
+                        if verdict.repaired and verdict.repaired_action is not None:
+                            benchmark.validate_action(verdict.repaired_action, observation)
+                            event(
+                                "system0_repaired",
+                                reason=verdict.reason,
+                                shift_mm=verdict.repair_shift_mm,
+                                offending_link=verdict.offending_link,
+                                original_action=action,
+                                repaired_action=verdict.repaired_action,
+                            )
+                            action = verdict.repaired_action
+                        elif verdict.advisory_passthrough:
+                            event(
+                                "system0_depth_passthrough",
+                                reason=verdict.reason,
+                                offending_link=verdict.offending_link,
+                            )
             except (ValueError, TypeError, KeyError) as error:
                 trigger = "rejected_action: " + str(error)
                 boundary_kind = "rejection"

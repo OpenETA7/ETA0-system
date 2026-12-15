@@ -10,6 +10,7 @@ from eta0.system0.backends import (
 from eta0.system0.config import SYSTEM0_MODES, System0Config
 from eta0.system0.gate import (
     System0MotionGate,
+    apply_repaired_waypoints_to_action,
     build_system0_gate,
     proposal_from_controller_action,
     proposal_from_harness_action,
@@ -66,6 +67,7 @@ __all__ = [
     "System0MotionGate",
     "System0Rejection",
     "WaypointPose",
+    "apply_repaired_waypoints_to_action",
     "build_system0_gate",
     "depth_to_obstacle_map",
     "is_curobo_available",

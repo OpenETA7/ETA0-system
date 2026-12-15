@@ -82,7 +82,11 @@ class KinematicCPUBackend:
         return True
 
     def validate_proposal(
-        self, proposal: MotionProposal, scene: SafetySceneContext
+        self,
+        proposal: MotionProposal,
+        scene: SafetySceneContext,
+        *,
+        _allow_repair: bool = True,
     ) -> SafetyVerdict:
         t0 = time.perf_counter()
         if not proposal.waypoints:
@@ -257,6 +261,23 @@ class KinematicCPUBackend:
                 push = max(0.015, self.spec.min_clearance_m - scene_clear + 0.015)
                 nvec = normal if normal is not None else np.array([0.0, 0.0, 1.0], dtype=np.float64)
                 suggested = pos + nvec * push
+                if (
+                    hit_kind == "env"
+                    and _allow_repair
+                    and self.config.enable_local_repair
+                    and self.config.max_local_repair_shift_m > 0.0
+                ):
+                    repaired_verdict = self._try_local_repair(
+                        proposal,
+                        scene,
+                        failed_knot_idx=knot_idx,
+                        normal=nvec,
+                        needed_shift_m=push,
+                        offending_link=link_label,
+                        t0=t0,
+                    )
+                    if repaired_verdict is not None:
+                        return repaired_verdict
                 return SafetyVerdict(
                     allowed=False,
                     code=code,
@@ -290,6 +311,79 @@ class KinematicCPUBackend:
             joint_solutions=tuple(solutions),
             min_clearance_m=None if not np.isfinite(global_min_clear) else global_min_clear,
         )
+
+    def _try_local_repair(
+        self,
+        proposal: MotionProposal,
+        scene: SafetySceneContext,
+        *,
+        failed_knot_idx: int,
+        normal: np.ndarray,
+        needed_shift_m: float,
+        offending_link: str | None,
+        t0: float,
+    ) -> SafetyVerdict | None:
+        """Locally project offending future waypoint(s) clear of soft ENV_COLLISION.
+
+        Bounded strictly by ``max_local_repair_shift_m`` and re-verified through full
+        7-DoF IK, joint limits, self-collision, table plane, and env-collision checks.
+        Never mutates knot 0 on multi-waypoint motions (preserves start state).
+        """
+        max_shift = float(self.config.max_local_repair_shift_m)
+        if needed_shift_m > max_shift + 0.01:
+            return None
+        n_norm = float(np.linalg.norm(normal))
+        n_unit = normal / n_norm if n_norm > 1e-9 else np.array([0.0, 0.0, 1.0], dtype=np.float64)
+        up = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+        blended = n_unit + 0.5 * up
+        blended = blended / max(float(np.linalg.norm(blended)), 1e-9)
+
+        directions: list[np.ndarray] = [n_unit, blended, up]
+        mags = sorted(
+            {
+                round(min(needed_shift_m, max_shift), 4),
+                round(min(needed_shift_m + 0.012, max_shift), 4),
+                round(max_shift, 4),
+            }
+        )
+        mags = [m for m in mags if 0.0 < m <= max_shift + 1e-6]
+
+        wps = list(proposal.waypoints)
+        target_idx = 0 if len(wps) == 1 else max(1, min(failed_knot_idx, len(wps) - 1))
+
+        for mag in mags:
+            for direction in directions:
+                new_wps = list(wps)
+                orig = wps[target_idx]
+                shifted = np.asarray(orig.position_base_m, dtype=np.float64) + direction * mag
+                new_wps[target_idx] = WaypointPose(
+                    tick=orig.tick,
+                    position_base_m=tuple(float(v) for v in shifted),
+                    quaternion_wxyz=orig.quaternion_wxyz,
+                )
+                candidate = MotionProposal(
+                    observation_id=proposal.observation_id,
+                    stage=proposal.stage,
+                    waypoints=tuple(new_wps),
+                    gripper_command=proposal.gripper_command,
+                    control_hz=proposal.control_hz,
+                    horizon_ticks=proposal.horizon_ticks,
+                    interpolation_samples=proposal.interpolation_samples,
+                    metadata=dict(proposal.metadata, locally_repaired=True),
+                )
+                verdict = self.validate_proposal(candidate, scene, _allow_repair=False)
+                if verdict.allowed:
+                    verdict.repaired = True
+                    verdict.repaired_waypoints = candidate.waypoints
+                    verdict.repair_shift_mm = round(mag * 1000.0, 2)
+                    verdict.offending_link = offending_link
+                    verdict.latency_ms = (time.perf_counter() - t0) * 1000.0
+                    verdict.reason = (
+                        f"Locally repaired ENV_COLLISION on {offending_link} at knot {target_idx} "
+                        f"by shifting {verdict.repair_shift_mm:.1f} mm."
+                    )
+                    return verdict
+        return None
 
     def plan_safe_retract(
         self,

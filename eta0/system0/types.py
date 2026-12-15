@@ -172,6 +172,11 @@ class SafetyVerdict:
     min_clearance_m: float | None = None
     collision_normal: tuple[float, float, float] | None = None
     offending_link: str | None = None
+    repaired: bool = False
+    repaired_waypoints: tuple[WaypointPose, ...] = ()
+    repaired_action: dict[str, Any] | None = None
+    repair_shift_mm: float = 0.0
+    advisory_passthrough: bool = False
     details: dict[str, Any] = field(default_factory=dict)
 
     def to_fast_brain_feedback(self) -> dict[str, Any]:

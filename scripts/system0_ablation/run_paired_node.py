@@ -150,10 +150,12 @@ def _run_one(
                 "strict_plus_retract_pass": False,
             }
         )
+    s0_info = row.get("system0") or {}
     print(
         f"[DONE ] {run_name} rc={rc} native={row['success']} "
         f"strict={row['strict_release_pass']} retract={row['strict_plus_retract_pass']} "
-        f"s0_rej={(row.get('system0') or {}).get('rejected_count', 0)} wall={wall_s}s",
+        f"s0_rej={s0_info.get('rejected_count', 0)} s0_rep={s0_info.get('repaired_count', 0)} "
+        f"s0_pass={s0_info.get('depth_advisory_passthrough_count', 0)} wall={wall_s}s",
         flush=True,
     )
     return row
@@ -172,6 +174,10 @@ def _aggregate(rows: list[dict[str, Any]], arms: list[str]) -> tuple[dict[str, A
         arm_rows = list(by_arm[arm].values())
         n = len(arm_rows)
         s0_rej = sum((r.get("system0") or {}).get("rejected_count", 0) for r in arm_rows)
+        s0_rep = sum((r.get("system0") or {}).get("repaired_count", 0) for r in arm_rows)
+        s0_pass = sum(
+            (r.get("system0") or {}).get("depth_advisory_passthrough_count", 0) for r in arm_rows
+        )
         s0_chk = sum((r.get("system0") or {}).get("total_checks", 0) for r in arm_rows)
         rej_by_code: dict[str, int] = {}
         for r in arm_rows:
@@ -201,6 +207,8 @@ def _aggregate(rows: list[dict[str, Any]], arms: list[str]) -> tuple[dict[str, A
             "strict_plus_retract_pass": sum(1 for r in arm_rows if r["strict_plus_retract_pass"]),
             "system0_total_checks": s0_chk,
             "system0_rejected": s0_rej,
+            "system0_repaired": s0_rep,
+            "system0_depth_passthrough": s0_pass,
             "system0_rejection_rate": round(s0_rej / s0_chk, 4) if s0_chk else 0.0,
             "system0_rejection_counts": rej_by_code,
             "system0_mean_latency_ms": (

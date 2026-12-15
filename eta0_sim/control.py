@@ -153,7 +153,11 @@ def validate_action(action, context):
         validate_trajectory_workspace(result, context["robot_workspace"])
     system0_gate = context.get("system0_gate")
     if system0_gate is not None:
-        system0_gate.validate_controller_action(result, context, raise_on_reject=True)
+        verdict = system0_gate.validate_controller_action(result, context, raise_on_reject=True)
+        if verdict.repaired and verdict.repaired_action is not None:
+            result = verdict.repaired_action
+            if context.get("workspace_hard_check"):
+                validate_trajectory_workspace(result, context["robot_workspace"])
     return result
 
 

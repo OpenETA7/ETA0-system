@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 from typing import Any
 
@@ -174,8 +175,48 @@ def proposal_from_harness_action(
     )
 
 
+def apply_repaired_waypoints_to_action(
+    original_action: dict[str, Any],
+    repaired_waypoints: tuple[WaypointPose, ...],
+    observation: Any = None,
+) -> dict[str, Any] | None:
+    """Project repaired ``WaypointPose`` positions back into the exact caller action schema."""
+    if not repaired_waypoints:
+        return None
+    stage = original_action.get("stage")
+    repaired = copy.deepcopy(original_action)
+
+    if stage == "move_to":
+        state = getattr(observation, "state", {}) if observation is not None else {}
+        current = _extract_eef_pose_m(state)
+        if current is None:
+            return None
+        cur_pos, _ = current
+        new_target = np.asarray(repaired_waypoints[-1].position_base_m, dtype=np.float64)
+        new_delta_mm = np.round((new_target - cur_pos) * 1000.0, 2)
+        repaired["delta_position_mm"] = [float(v) for v in new_delta_mm]
+        return repaired
+
+    if stage == "motion_traj":
+        knots = repaired.get("knots")
+        if not isinstance(knots, list) or len(knots) != len(repaired_waypoints):
+            return None
+        for knot, wp in zip(knots, repaired_waypoints, strict=True):
+            if "position_base_mm" in knot:
+                knot["position_base_mm"] = [
+                    round(float(v) * 1000.0, 2) for v in wp.position_base_m
+                ]
+            elif "position_base_m" in knot:
+                knot["position_base_m"] = [round(float(v), 6) for v in wp.position_base_m]
+            else:
+                return None
+        return repaired
+
+    return None
+
+
 class System0MotionGate:
-    """Zero-tick kinematic, collision, and safe-retract gateway beneath System 1."""
+    """Zero-tick kinematic, collision, local-repair, and safe-retract gateway beneath System 1."""
 
     def __init__(
         self,
@@ -191,19 +232,65 @@ class System0MotionGate:
         self.total_checks = 0
         self.allowed_count = 0
         self.rejected_count = 0
+        self.repaired_count = 0
+        self.depth_advisory_passthrough_count = 0
         self.retract_plans_generated = 0
         self.rejection_counts: dict[str, int] = {}
         self._latencies_ms: list[float] = []
+        self._repair_shifts_mm: list[float] = []
+        self._depth_rejections_by_obs: dict[str, int] = {}
 
     def _record(self, verdict: SafetyVerdict) -> SafetyVerdict:
         self.total_checks += 1
         self._latencies_ms.append(float(verdict.latency_ms))
         if verdict.allowed:
             self.allowed_count += 1
+            if verdict.repaired:
+                self.repaired_count += 1
+                self._repair_shifts_mm.append(float(verdict.repair_shift_mm))
+            if verdict.advisory_passthrough:
+                self.depth_advisory_passthrough_count += 1
         else:
             self.rejected_count += 1
             key = verdict.code.value
             self.rejection_counts[key] = self.rejection_counts.get(key, 0) + 1
+        return verdict
+
+    def _apply_soft_depth_retry_cap(
+        self, verdict: SafetyVerdict, observation_id: str
+    ) -> SafetyVerdict:
+        """Cap repeated unsegmented depth-only rejections per observation to avoid loops.
+
+        NEVER relaxes hard safety invariants (workspace, IK, joint limits,
+        self-collision, table penetration, or explicit geometric obstacles).
+        """
+        if verdict.allowed or verdict.code != RejectionCode.ENV_COLLISION:
+            return verdict
+        if not (verdict.offending_link or "").endswith(":depth_obstacle"):
+            return verdict
+        cap = int(self.config.max_depth_rejections_per_obs)
+        obs_key = observation_id or "__unknown_obs__"
+        prev = self._depth_rejections_by_obs.get(obs_key, 0)
+        if prev >= cap:
+            return SafetyVerdict(
+                allowed=True,
+                code=RejectionCode.OK,
+                reason=(
+                    f"Soft depth_obstacle retry cap ({cap}) reached on {obs_key}; "
+                    "allowing articulated-contact passthrough after hard kinematic/table/"
+                    "self-collision verification passed."
+                ),
+                backend_name=verdict.backend_name,
+                latency_ms=verdict.latency_ms,
+                min_clearance_m=verdict.min_clearance_m,
+                offending_link=verdict.offending_link,
+                advisory_passthrough=True,
+                details={
+                    "depth_retries_on_obs": prev,
+                    "original_reason": verdict.reason,
+                },
+            )
+        self._depth_rejections_by_obs[obs_key] = prev + 1
         return verdict
 
     def build_scene_from_observation(
@@ -336,6 +423,7 @@ class System0MotionGate:
             else SafetySceneContext(table_z_m=self.config.table_z_m)
         )
         verdict = self.backend.validate_proposal(proposal, eff_scene)
+        verdict = self._apply_soft_depth_retry_cap(verdict, proposal.observation_id)
         return self._record(verdict)
 
     def validate_controller_action(
@@ -366,6 +454,10 @@ class System0MotionGate:
             ):
                 eff_scene.current_q = tuple(float(v) for v in context["joint_positions_rad"])
         verdict = self.check_proposal(proposal, eff_scene)
+        if verdict.repaired and verdict.repaired_waypoints:
+            verdict.repaired_action = apply_repaired_waypoints_to_action(
+                action, verdict.repaired_waypoints
+            )
         if raise_on_reject and not verdict.allowed:
             raise System0Rejection(verdict)
         return verdict
@@ -393,6 +485,10 @@ class System0MotionGate:
             observation, proposal=proposal, base_scene=scene
         )
         verdict = self.check_proposal(proposal, eff_scene)
+        if verdict.repaired and verdict.repaired_waypoints:
+            verdict.repaired_action = apply_repaired_waypoints_to_action(
+                action, verdict.repaired_waypoints, observation=observation
+            )
         if raise_on_reject and not verdict.allowed:
             raise System0Rejection(verdict)
         return verdict
@@ -432,6 +528,13 @@ class System0MotionGate:
             "total_checks": self.total_checks,
             "allowed_count": self.allowed_count,
             "rejected_count": self.rejected_count,
+            "repaired_count": self.repaired_count,
+            "mean_repair_shift_mm": (
+                round(sum(self._repair_shifts_mm) / len(self._repair_shifts_mm), 2)
+                if self._repair_shifts_mm
+                else 0.0
+            ),
+            "depth_advisory_passthrough_count": self.depth_advisory_passthrough_count,
             "rejection_counts": dict(self.rejection_counts),
             "retract_plans_generated": self.retract_plans_generated,
             "mean_latency_ms": (
