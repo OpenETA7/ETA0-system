@@ -151,6 +151,9 @@ def validate_action(action, context):
         raise ValueError("knots_must_cover_zero_to_horizon_minus_one")
     if context.get("workspace_hard_check"):
         validate_trajectory_workspace(result, context["robot_workspace"])
+    system0_gate = context.get("system0_gate")
+    if system0_gate is not None:
+        system0_gate.validate_controller_action(result, context, raise_on_reject=True)
     return result
 
 
@@ -237,7 +240,9 @@ class AbsoluteOSC:
 
 
 class TrajectoryExecutor:
-    def __init__(self, servo, provider, max_tracking_error_m=0.18, settle_ticks=0):
+    def __init__(
+        self, servo, provider, max_tracking_error_m=0.18, settle_ticks=0, system0_gate=None
+    ):
         if not np.isfinite(max_tracking_error_m) or max_tracking_error_m <= 0:
             raise ValueError("tracking_limit_must_be_positive")
         self.servo, self.p = servo, provider
@@ -245,9 +250,13 @@ class TrajectoryExecutor:
         if type(settle_ticks) is not int or not 0 <= settle_ticks <= 40:
             raise ValueError("settle_ticks_must_be_0_to_40")
         self.settle_ticks = settle_ticks
+        self.system0_gate = system0_gate
 
     def execute(self, action, context, frame_sink=None):
-        poses = expand_action(action, context)  # all validation before any physics
+        validation_context = context
+        if self.system0_gate is not None and context.get("system0_gate") is None:
+            validation_context = dict(context, system0_gate=self.system0_gate)
+        poses = expand_action(action, validation_context)  # all validation before any physics
         reports = []
         before = copy.deepcopy(self.p.eef_pose_base())
         reason = "path_complete"

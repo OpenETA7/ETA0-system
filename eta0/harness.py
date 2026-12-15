@@ -133,6 +133,7 @@ def run(
     context_layout="legacy",
     stage_stride=6,
     include_init_image=False,
+    system0_gate=None,
 ):
     """Policy(messages) returns a complete chat-completions response.
 
@@ -228,6 +229,8 @@ def run(
             result["context_layout"] = context_layout
             result["stage_stride"] = None if context_layout == "prefix_stable" else stage_stride
             result["stage_rollovers"] = serializer.rollovers
+        if system0_gate is not None:
+            result["system0"] = system0_gate.telemetry()
         if budget:
             result.update(budget.metrics())
         if detail:
@@ -476,16 +479,34 @@ def run(
                     annotated, query_feedback = run_query(action, observation)
                 else:
                     benchmark.validate_action(action, observation)
+                    if system0_gate is not None:
+                        verdict = system0_gate.validate_harness_action(action, observation)
+                        if not verdict.allowed:
+                            from eta0.system0.types import System0Rejection
+
+                            raise System0Rejection(verdict)
             except (ValueError, TypeError, KeyError) as error:
                 trigger = "rejected_action: " + str(error)
                 boundary_kind = "rejection"
                 rejected += 1
+                s0_feedback = getattr(error, "feedback", None)
+                if (
+                    isinstance(s0_feedback, dict)
+                    and s0_feedback.get("stage") == "system0_safety_feedback"
+                ):
+                    event("system0_rejection", feedback=s0_feedback, executed=False)
                 event("rejection", error=str(error), executed=False)
-                rej_parts = (
-                    protocol_formatter.format_rejection(error)
-                    if protocol_formatter is not None
-                    else [text("Rejected: " + str(error))]
-                )
+                if protocol_formatter is not None:
+                    rej_payload = (
+                        json.dumps(s0_feedback, ensure_ascii=False)
+                        if isinstance(s0_feedback, dict)
+                        else error
+                    )
+                    rej_parts = protocol_formatter.format_rejection(rej_payload)
+                elif isinstance(s0_feedback, dict):
+                    rej_parts = [text(s0_feedback)]
+                else:
+                    rej_parts = [text("Rejected: " + str(error))]
                 messages.append({"role": "user", "content": rej_parts})
                 continue
             if action.get("stage") in query_stages:

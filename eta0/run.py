@@ -581,6 +581,30 @@ def main():
         default=None,
         help="pin initial external RGB frame into Episode-Static Block 1 across stage rollovers",
     )
+    p.add_argument(
+        "--system0-mode",
+        choices=["off", "cpu", "curobo", "auto"],
+        default="off",
+        help="System 0 kinematic & collision safety layer below ETA0-27B (default: off)",
+    )
+    p.add_argument(
+        "--system0-min-clearance-mm",
+        type=float,
+        default=8.0,
+        help="minimum obstacle clearance in millimetres enforced by System 0 (default: 8.0)",
+    )
+    p.add_argument(
+        "--system0-allow-target-contact-mm",
+        type=float,
+        default=90.0,
+        help="target contact allowlist radius in mm during gripper open/close (default: 90.0)",
+    )
+    p.add_argument(
+        "--system0-table-z-mm",
+        type=float,
+        default=-20.0,
+        help="table surface z-height in robot0_base millimetres for System 0 (default: -20.0)",
+    )
     args = p.parse_args()
     if args.mode is None:
         args.mode = (
@@ -913,6 +937,20 @@ def main():
                 "No demonstration or target oracle is provided.",
                 "A hypothetical recovery example may be provided after repeated difficulty.",
             )
+        system0_gate = None
+        if args.system0_mode != "off":
+            from eta0.system0 import System0Config, build_system0_gate
+
+            system0_gate = build_system0_gate(
+                System0Config(
+                    mode=args.system0_mode,
+                    min_clearance_m=args.system0_min_clearance_mm / 1000.0,
+                    target_contact_allowlist_radius_m=(
+                        args.system0_allow_target_contact_mm / 1000.0
+                    ),
+                    table_z_m=args.system0_table_z_mm / 1000.0,
+                )
+            )
         if args.mode == "request":
             if retrieve:
                 prompt = prompt.replace(
@@ -963,6 +1001,7 @@ def main():
                     context_layout=effective_context_layout,
                     stage_stride=effective_stage_stride,
                     include_init_image=effective_include_init_image,
+                    system0_gate=system0_gate,
                 )
 
             request_dir = args.output / "rollout"
@@ -1122,6 +1161,7 @@ def main():
                     context_layout=effective_context_layout,
                     stage_stride=effective_stage_stride,
                     include_init_image=effective_include_init_image,
+                    system0_gate=system0_gate,
                 )
 
             request_dir = args.output / "rollout"
@@ -1196,6 +1236,7 @@ def main():
                 context_layout=effective_context_layout,
                 stage_stride=effective_stage_stride,
                 include_init_image=effective_include_init_image,
+                system0_gate=system0_gate,
                 **options,
             )
         result.update(
