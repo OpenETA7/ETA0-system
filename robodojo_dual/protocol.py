@@ -512,6 +512,9 @@ def parse_lower_action_json(
     forbid_close_while_descending: bool = True,
     allow_continuous_gripper: bool = False,
     auto_clamp_move_to: bool = False,
+    split_long_descent: bool = False,
+    allow_press_step: bool = False,
+    allow_stack_step: bool = False,
 ) -> dict[str, Any]:
     """Parse Step-2279 native single-JSON-object lower actions with H8.1 guardrails."""
     if not isinstance(content, str):
@@ -556,6 +559,11 @@ def parse_lower_action_json(
     role = str(_json_pick(obj, "role", required=False) or default_role or "right")
     if role not in _ROLES:
         raise ValueError(f"invalid role {role!r}; expected 'left' or 'right'")
+
+    if ((stage == "press_step" and allow_press_step)
+            or (stage in ("pick_step", "place_step", "clear_step") and allow_stack_step)):
+        pixel = _parse_json_int_vec(_json_pick(obj, "point_xy_px"), 2, "point_xy_px")
+        return {"stage": stage, "observation_id": obs_id, "role": role, "pixel": pixel}
 
     if stage == "move_to":
         delta = _parse_json_float_vec(
@@ -680,6 +688,16 @@ def parse_lower_action_json(
         for i in range(1, len(waypoints)):
             dz = waypoints[i]["xyz_mm"][2] - waypoints[i - 1]["xyz_mm"][2]
             if dz < -abs(max_downward_step_mm):
+                if split_long_descent:
+                    # All coordinates have been parsed. Discard the entire suffix;
+                    # the first segment is still checked against the measured pose.
+                    return {
+                        "stage": "motion_traj",
+                        "observation_id": obs_id,
+                        "role": role,
+                        "waypoints": [{**w, "gripper": "hold"} for w in waypoints[:i]],
+                        "_split": True,
+                    }
                 raise ValueError(
                     f"Unsafe downward knot drop dz={dz:.1f} mm (< -{abs(max_downward_step_mm):.0f}"
                     " mm) in motion_traj. Use short checked downward steps (-20 to -35 mm)."
@@ -755,6 +773,9 @@ def parse_lower_action(
     forbid_close_while_descending: bool = True,
     allow_continuous_gripper: bool = False,
     auto_clamp_move_to: bool = False,
+    split_long_descent: bool = False,
+    allow_press_step: bool = False,
+    allow_stack_step: bool = False,
 ) -> dict[str, Any]:
     """Dispatch lower action parsing to XML (1204) or JSON (Step-2279) wire protocol."""
     fn = parse_lower_action_json if protocol == "json" else parse_lower_action_xml
@@ -767,6 +788,7 @@ def parse_lower_action(
         forbid_close_while_descending=forbid_close_while_descending,
         allow_continuous_gripper=allow_continuous_gripper,
         auto_clamp_move_to=auto_clamp_move_to,
+        **({"split_long_descent": split_long_descent, "allow_press_step": allow_press_step, "allow_stack_step": allow_stack_step} if protocol == "json" else {}),
     )
 
 

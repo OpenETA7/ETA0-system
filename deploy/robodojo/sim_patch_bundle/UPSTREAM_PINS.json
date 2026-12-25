@@ -1,0 +1,36 @@
+{
+  "bundle_version": "robodojo-sim-patch-bundle-v1",
+  "verified_night_run": "full42-1217",
+  "upstreams": {
+    "robodojo": {
+      "repo": "https://github.com/RoboDojo-Benchmark/RoboDojo",
+      "commit": "d419d611ff7c5541be986c43e63420fa70e792c8",
+      "notes": "Includes upstream PhysX articulation joint-drive fix 4303354de17ac4cd63d2ba618a04aaa1dc135e66 resolving SpringButton rebound (79.108% -> 100%, 0/4 -> 4/4 on identical joint replay)."
+    },
+    "sim_patch": {
+      "repo": "https://github.com/YangW796/Sim_Patch",
+      "subdir": "robodojo_patch",
+      "commit": "cb96c8820a061cd838ee9631936bb4226f12435c",
+      "notes": "Headless IsaacSim + Warp 1.17.0 CUDA RGB-D renderer, bind_container_colliders() for wine_bottle/wuliangye, cloth/liquid dynamic rendering. 24/24 runtime files match verified Inspire deployment with 0 diff."
+    },
+    "robodojo_assets_hf": {
+      "repo": "https://huggingface.co/datasets/RoboDojo-Benchmark/RoboDojo",
+      "commit": "7289160159f99f9a65d3dc56921b053e14676326",
+      "notes": "Verified SpringButton metadata/USDZ and layout manifests for press_by_number replay verification."
+    },
+    "legacy_cluster_reference": {
+      "repo": "https://github.com/OpenETA7/Stage2",
+      "branch": "dev/huaizezheng/robodojo-cluster-benchmark-20261102",
+      "commit": "7c8ee5a",
+      "notes": "Initial cluster runtime bootstrap reference (bootstrap-runtime.sh, IsaacSim 5.1 / IsaacLab 0.54.3)."
+    }
+  },
+  "runtime_stack": {
+    "isaac_sim": "5.1",
+    "isaac_lab": "0.54.3",
+    "sim_python": "3.11.14",
+    "warp_python": "3.12.16",
+    "warp_version": "1.17.0",
+    "vllm_image": "vllm-openai:v0.34.0-cu130"
+  }
+}

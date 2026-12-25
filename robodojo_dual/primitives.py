@@ -340,12 +340,19 @@ def compile_move_toward_start(
     if rnorm > max_rot and rnorm > 1e-6:
         rotvec_deg = rotvec_deg * (max_rot / rnorm)
 
+    # Rounding each component separately can cross the adapter's norm cap.
+    def quantize(vec, limit):
+        rounded = np.round(vec, 2)
+        if np.linalg.norm(rounded) > limit:
+            rounded = np.trunc(vec * 100) / 100
+        return rounded.tolist()
+
     return {
         "stage": "move_to",
         "observation_id": action["observation_id"],
         "role": role,
-        "delta_mm": [round(float(x), 2) for x in delta_mm],
-        "rotation_vector_deg": [round(float(x), 2) for x in rotvec_deg],
+        "delta_mm": quantize(delta_mm, max_step),
+        "rotation_vector_deg": quantize(rotvec_deg, max_rot),
         "gripper": "hold",
     }
 

@@ -29,17 +29,22 @@ RETURN_TO_ORIGIN_TASKS = frozenset(
         "fasten_screws",
         "fill_egg_holder",
         "fill_pen_holder",
+        "fold_clothes",
         "hang_mugs",
         "imitate_sorting_sequence",
         "insert_tubes",
         "make_toast",
         "organize_table",
         "pack_objects_into_box",
+        "play_stacking_toy",
         "play_tic_tac_toe",
         "pour_balls_into_vase",
+        "pour_by_language",
+        "plug_in_charger",
         "press_by_number",
         "push_T",
         "put_bottles_into_dustbin",
+        "solve_equation",
         "sort_nesting_dolls_by_size",
         "stack_blocks",
         "stack_blocks_by_language",
@@ -129,9 +134,7 @@ _VALID_LOWER_PROTOCOLS = frozenset({"xml", "json"})
 def canonical_task_name(episode_id: str) -> str:
     """Extract canonical RoboDojo task name from an episode id such as `general_pickup--run2`."""
     raw = (episode_id or "").strip()
-    if "--run" in raw:
-        return raw.split("--run", 1)[0]
-    return raw
+    return raw.partition("--")[0]
 
 
 @dataclass(frozen=True)
@@ -172,6 +175,25 @@ class DualSystemConfig:
     enable_auto_return_to_origin_override: bool = (
         False  # Opt-in deterministic home return once unlocked
     )
+
+    enable_motion_refinement: bool = False
+    enable_press_step: bool = False
+    focus_press_prompt: bool = False
+    settle_button_release: bool = False
+    enable_stack_feedback: bool = False
+    remember_stack_support: bool = False
+    enable_stack_step: bool = False
+    enable_wrist_stack: bool = False
+    focus_stack_prompt: bool = False
+    enable_shared_stack: bool = False
+    guard_stack_release: bool = False
+    allow_shared_summary: bool = False
+    align_square_grasp: bool = False
+    low_reach_approach: bool = False
+    stable_grasp: bool = False
+    transfer_planning: bool = False
+    container_geometry: bool = False
+    adapt_stack_prompt: bool = False
 
     # Event trigger thresholds (low-frequency, high-leverage)
     grasp_lift_trigger_mm: float = 45.0

@@ -174,6 +174,7 @@ class MilestoneDetector:
         self.config = config
         self.holding_by_role: dict[str, bool] = {"left": False, "right": False}
         self._pending_grasp_z: dict[str, float | None] = {"left": None, "right": None}
+        self._guarded_release: set[str] = set()
         self._pending_release_z: dict[str, float | None] = {"left": None, "right": None}
 
     def record_execution(
@@ -208,6 +209,7 @@ class MilestoneDetector:
                 self.holding_by_role[grip_role] = False
                 self._pending_grasp_z[grip_role] = None
                 if was_holding:
+                    self._guarded_release.discard(grip_role)
                     if isinstance(z_before, (int, float)) and isinstance(z_after, (int, float)):
                         self._pending_release_z[grip_role] = min(float(z_before), float(z_after))
                     elif isinstance(z_after, (int, float)):
@@ -247,6 +249,14 @@ class MilestoneDetector:
                     },
                 )
         return None
+
+    def pending_release_z(self, role: str) -> float | None:
+        return None if role in self._guarded_release else self._pending_release_z.get(role)
+
+    def mark_release_guarded(self, role: str) -> None:
+        # The first clearance attempt can be unreachable. Keep the visual milestone
+        # pending, but let the next checked model request change the approach.
+        self._guarded_release.add(role)
 
     def mark_grasp_failed(self, role: str) -> None:
         if role in self.holding_by_role:

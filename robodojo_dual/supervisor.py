@@ -31,6 +31,8 @@ from robodojo_dual.config import (
     canonical_task_name,
 )
 from robodojo_dual.detectors import EpisodeBudget, MilestoneTrigger, StallSignal
+from robodojo_dual.press import PLAN_HINT
+from robodojo_dual.shared_stack import SHARED_HINT
 from robodojo_dual.primitives import encode_pil_jpeg
 from robodojo_dual.protocol import (
     parse_bool_str,
@@ -89,6 +91,7 @@ class Subgoal:
     anchor_pixel_uv: list[int] | None = None
     anchor_bbox_xyxy: list[int] | None = None
     status: str = "pending"  # pending | active | completed
+    repeat_count: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -102,6 +105,7 @@ class Subgoal:
             "anchor_pixel_uv": self.anchor_pixel_uv,
             "anchor_bbox_xyxy": self.anchor_bbox_xyxy,
             "status": self.status,
+            **({"repeat_count": self.repeat_count} if self.repeat_count else {}),
         }
 
 
@@ -209,6 +213,7 @@ def _parse_subgoals_param(raw: str) -> list[Subgoal]:
             out.append(
                 Subgoal(
                     id=sg_id,
+                    repeat_count=int(fields["repeat_count"]) if fields.get("repeat_count", "").isdecimal() else 0,
                     summary=summary,
                     target_cue=fields.get("target_cue") or summary,
                     assigned_arm=arm,
@@ -390,6 +395,7 @@ class UpperSupervisor:
         wrist_overlay_rgb: Any,
         tcp_summary: dict[str, Any],
         budget: EpisodeBudget,
+        shared_pixels: list[list[int]] | None = None,
     ) -> EpisodePlan:
         task = canonical_task_name(episode_id)
         default_home = task in RETURN_TO_ORIGIN_TASKS
@@ -405,6 +411,27 @@ class UpperSupervisor:
             "single_arm_recommended": task in SINGLE_ARM_TASKS,
             "tcp_summary_mm": tcp_summary,
         }
+        if self.config.container_geometry and task in ("put_bottles_into_dustbin","stack_bowls","pack_objects_into_box"):
+            payload["geometry_guidance"] = (
+                "Use explicit left/right pairs, one approach_and_grasp then one transport_and_place "
+                "for each loose item, same arm within a pair. Supply anchor_pixel_uv at object center "
+                "and tight anchor_bbox_xyxy for each pickup. Give the visible opening center for each "
+                "place. Start with the easiest reachable object. Bowls use automatic rim offset, "
+                "give the full bowl center. Keep one bowl as base within reach of both hands. "
+                + ("For bottles start with a lying bottle if present, using the nearest arm. "
+                   "Use the visible bin opening for every final release." if self.config.transfer_planning else
+                   "For bottles start with the one closest to the bin, using the bin-side hand."))
+            if self.config.transfer_planning:
+                payload["geometry_guidance"] += (
+                    " Prefer compact, low objects within reach first. Do not lock a hand unless required "
+                    "by the task. The harness checks reach and can add an intermediate tabletop handoff.")
+        if self.config.container_geometry and task=="pack_objects_into_box":
+            payload["packing_axis"] = (
+                "In each pickup target_cue include LEFT_END=[u,v] using the current pixel of the "
+                "car front, shoe toe, hammer head or toothbrush head which should ultimately face left. "
+                "Choose a placement pixel in a free row of the opening, clear of the flaps.")
+        if shared_pixels:
+            payload["shared_table_pixels_uv"] = shared_pixels
         user_parts = [
             {
                 "type": "text",
@@ -420,6 +447,13 @@ class UpperSupervisor:
 
         def _parse_plan(params: dict[str, str]) -> EpisodePlan:
             subgoals = _parse_subgoals_param(params.get("subgoals", ""))
+            if self.config.enable_press_step and task == "press_by_number":
+                for sg in subgoals:
+                    if sg.action_phase != "return_to_origin" and (
+                        sg.action_phase != "insert_or_press" or not 1 <= sg.repeat_count <= 20
+                        or not sg.anchor_pixel_uv or sg.assigned_arm == "either"
+                    ):
+                        raise ValueError("Each button needs repeat_count, center pixel, left or right arm")
             lock_raw = (params.get("single_arm_lock") or "none").strip().lower()
             single_arm_lock = lock_raw if lock_raw in ("left", "right") else None
             req_home = default_home or parse_bool_str(
@@ -449,7 +483,19 @@ class UpperSupervisor:
             )
 
         plan = self._call_with_xml_retry(
-            system_prompt=PLAN_SYSTEM_PROMPT,
+            system_prompt=(
+                PLAN_SYSTEM_PROMPT.replace("1 to 6", "1 to 8") + SHARED_HINT
+                if shared_pixels else
+                PLAN_SYSTEM_PROMPT + PLAN_HINT
+                if self.config.enable_press_step and task == "press_by_number" else
+                PLAN_SYSTEM_PROMPT.replace("1 to 6", "1 to 8")
+                + "\nUse separate approach_and_grasp and transport_and_place subgoals per "
+                "pick-and-place object. Never advance to the next object before placement. "
+                "For stacking, keep the bottom object still and prefer one reachable arm for "
+                "the entire stack. Specify the destination in placement cues. "
+                "The runner adds required arm return automatically. Keep XML concise."
+                if self.config.enable_motion_refinement else PLAN_SYSTEM_PROMPT
+            ),
             user_parts=user_parts,
             allowed_functions=frozenset({"submit_plan"}),
             budget=budget,
@@ -470,6 +516,7 @@ class UpperSupervisor:
         tcp_summary: dict[str, Any],
         recent_events: list[dict[str, Any]],
         budget: EpisodeBudget,
+        release_views=None,
     ) -> VerificationDecision | None:
         if not self.config.enable_milestone_qa or self.policy is None:
             return None
@@ -495,6 +542,41 @@ class UpperSupervisor:
             encode_pil_jpeg(wrist_overlay_rgb),
             {"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=2)},
         ]
+
+        if (self.config.stable_grasp or (self.config.transfer_planning and canonical_task_name(episode_id) in
+                ("stack_bowls","pack_objects_into_box","put_bottles_into_dustbin"))) and trigger.kind in ("grasp_check", "placement_check"):
+            user_parts.append({"type":"text", "text":
+                "On a confirmed miss or drop, return retry_current and target_verified=false. "
+                "Give anchor_pixel_uv on the visible loose object's top, NOT its destination. "
+                "If invisible, still held, or ambiguous, omit that pixel. Never regrasp a completed layer."})
+        if (self.config.transfer_planning and canonical_task_name(episode_id)=="stack_bowls"
+                and trigger.kind=="placement_check"):
+            user_parts.append({"type":"text","text":
+                "Inspect both views for a stable stack with a level base and the released bowl "
+                "supported inside the previous one. A modest tilt of a nested upper bowl or "
+                "offset between visible rims alone does not indicate failure. If the new bowl "
+                "is resting securely in the stack and clear of the fingers, pass this placement. "
+                "Retry if it is perched outside, slipping, held or has fallen."})
+        if (release_views and self.config.transfer_planning and trigger.kind=="placement_check"
+                and canonical_task_name(episode_id)=="put_bottles_into_dustbin"):
+            for label,image in release_views:
+                user_parts.extend([{"type":"text","text":label},encode_pil_jpeg(image)])
+            user_parts.append({"type":"text","text":
+                "These earlier views precede the latest images above. Check the same bottle's path "
+                "into the bin and its release. It may be hidden below the rim afterwards. "
+                "A clear entry, empty fingers and no rebound outside can verify placement. "
+                "Disappearance alone is inconclusive. If uncertain, specify a single useful view "
+                "to inspect without disturbing any other item."})
+        if self.config.transfer_planning and plan.active_subgoal().id.startswith("relay_put_"):
+            user_parts.append({"type":"text","text":
+                "This is a temporary transfer, not final placement. Verify the object was released "
+                "stably on the shared spot. Use passed if so. Do not unlock home."})
+        if trigger.details.get("measured_stack"):
+            user_parts.append({"type":"text", "text":
+                "Use the measured_stack data for 3D support, with RGB to confirm object identity. "
+                "A stable cube on the correct support does not need perfect overlap. Compare lateral "
+                "offset to the support half-width. Do not infer displacement from image Y alone. "
+                "If the order is correct and the stack is stable, pass this placement and continue."})
 
         def _parse_verify(params: dict[str, str]) -> VerificationDecision:
             verdict = (params.get("verdict") or "retry_current").strip().lower()
@@ -524,7 +606,15 @@ class UpperSupervisor:
             )
 
         return self._call_with_xml_retry(
-            system_prompt=VERIFY_SYSTEM_PROMPT,
+            system_prompt=(
+                VERIFY_SYSTEM_PROMPT
+                + "\nA secure grasp only verifies approach_and_grasp. For transport_and_place "
+                "look for release at the correct target and a stable placement; open empty "
+                "fingers after a correct release are expected. If misplaced, give a fresh "
+                "anchor for regrasp. Do not ask to release an object already held securely "
+                "during transport. Only unlock home when all manipulations are verified."
+                if self.config.enable_motion_refinement else VERIFY_SYSTEM_PROMPT
+            ),
             user_parts=user_parts,
             allowed_functions=frozenset({"verify_subgoal"}),
             budget=budget,

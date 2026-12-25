@@ -248,6 +248,7 @@ class SubstepConfig:
     """
 
     max_trans_mm_per_substep: float = 20.0
+    gentle_transport: bool = False
     fine_trans_mm_per_substep: float = 10.0
     max_rot_deg_per_substep: float = 12.0
     fine_rot_deg_per_substep: float = 8.0
@@ -264,6 +265,19 @@ class SubstepConfig:
     min_tcp_z_m: float = 0.742
     max_move_norm_mm: float = 100.0
     max_rot_norm_deg: float = 30.0
+    guard_ik_continuity: bool = False
+
+
+def continuous_ik_step(previous, proposed, limit_rad=1.5):
+    """Check the actual vector sent to the linearly interpolating simulator.
+
+    Do not reduce angles modulo 2π. Equivalent end rotations can imply a full
+    turn of a joint during interpolation. Reject branch changes before dispatch.
+    """
+    a, b = np.asarray(previous, dtype=float), np.asarray(proposed, dtype=float)
+    if a.shape != (6,) or b.shape != (6,) or not (np.isfinite(a).all() and np.isfinite(b).all()):
+        return False
+    return bool(np.max(np.abs(b-a)) <= limit_rad)
 
 
 def resolve_target_gripper(grip_cmd: Any, current_g: float) -> float:
@@ -315,6 +329,8 @@ def plan_cartesian_knots(
             dist_mm <= cfg.fine_move_threshold_mm
             or (delta_m[2] < -1e-4 and target_z < cfg.fine_low_z_threshold_m)
         )
+        if cfg.gentle_transport and current_g < 0.5:
+            is_fine = True
         t_step = cfg.fine_trans_mm_per_substep if is_fine else cfg.max_trans_mm_per_substep
         r_step = cfg.fine_rot_deg_per_substep if is_fine else cfg.max_rot_deg_per_substep
         n_sub = max(1, int(math.ceil(dist_mm / t_step)), int(math.ceil(ang_deg / r_step)))
@@ -692,6 +708,11 @@ class MultiRoomRoboDojoCoordinator:
                     stop_reason = "ik_search_no_valid_solution"
                     break
                 jv_list = _to_numpy(ik["joint_value"], dtype=float).reshape(-1)[:6].tolist()
+                if self.cfg.guard_ik_continuity:
+                    previous = base_joints[role] if last_jv is None else last_jv
+                    if not continuous_ik_step(previous, jv_list):
+                        # Discard the whole unissued macro, including any gripper change.
+                        return [], "ik_discontinuous_solution"
                 last_T = T_k
                 last_jv = jv_list
                 if self.cfg.chain_ik_seed:
@@ -934,6 +955,26 @@ class RoboDojoEvalEnvAdapter:
     @property
     def native_terminal(self) -> bool:
         return bool(self.coord.native_terminal[self.env_idx])
+
+    def reachable_prefix(self, role, poses):
+        """Count successive finite IK solutions without issuing any commands."""
+        coord, idx = self.coord, self.env_idx
+        seed = list(coord.get_current_joints(idx)[role])
+        for i, pose in enumerate(poses):
+            result = _solve_ik_with_seed(
+                coord.env, robot=coord.target_robots[role], env_idx=idx,
+                target_pose_wxyz=T_to_pose_wxyz(coord.tcp_to_link(pose)), seed_qpos=seed,
+            )
+            if result.get("status") != "Success":
+                return i
+            proposed = _to_numpy(result["joint_value"], dtype=float).reshape(-1)[:6].tolist()
+            if len(proposed) != 6 or not np.isfinite(proposed).all():
+                return i
+            # Coarse route samples can span multiple fine motion knots.
+            if coord.cfg.guard_ik_continuity and not continuous_ik_step(seed, proposed, math.pi):
+                return i
+            seed = proposed
+        return len(poses)
 
     def observe(self) -> RoboDojoObservation:
         if not self._initialized:
